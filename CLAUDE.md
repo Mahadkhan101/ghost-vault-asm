@@ -3,6 +3,7 @@
 Two students, working in turns on whichever step is free. 32-bit x86 assembly, MASM32 + Irvine32,
 Visual Studio, console app. Viva on 15 Dec 2026. Both students must be able to explain every line.
 The step-by-step plan is in PLAN.md. Test answers and formats are below.
+Irvine32 is at C:\asmbook-main\asmbook-main\Irvine (not C:\Irvine); build from the command line with build.bat.
 
 ## What it does
 Hides an AES-128-CTR encrypted file inside a 24-bit uncompressed BMP using LSB steganography.
