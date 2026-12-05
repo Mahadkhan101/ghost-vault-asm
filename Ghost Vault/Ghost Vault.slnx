@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="Ghost Vault/Ghost Vault.vcxproj" Id="9110ac7b-4936-4760-8854-9fd90e9e2873" />
+</Solution>
