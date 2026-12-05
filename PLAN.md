@@ -12,7 +12,7 @@ How to use this file (both of us):
 ## Day 1: Saturday 5 December (today): setup and skeleton
 
 - [ ] **S0.1**  (needs: -)
-  - Do: Check that Visual Studio 2022, MASM32 and Irvine32 work. Unzip Irvine32 so that C:\Irvine\Irvine32.inc exists. Make an Empty C++ project, platform x86, turn on the masm build customization, then set: Include Paths = C:\Irvine, Additional Library Directories = C:\Irvine, Additional Dependencies = irvine32.lib, SubSystem = Console, Image Has Safe Exception Handlers = No. Build and run a hello-world that calls WriteString and WaitMsg.
+  - Do: Check that Visual Studio 2022, MASM32 and Irvine32 work. Unzip Irvine32 to C:\Irvine or C:\asmbook-main\asmbook-main\Irvine (or anywhere else, then set the IRVINE_DIR environment variable to that folder so build.bat finds it). Make an Empty C++ project, platform x86, turn on the masm build customization, then set: Include Paths = your Irvine folder, Additional Library Directories = your Irvine folder, Additional Dependencies = irvine32.lib, SubSystem = Console, Image Has Safe Exception Handlers = No. Build and run a hello-world that calls WriteString and WaitMsg.
   - Done when: Hello-world prints on both laptops
   - Commit message: No commit
 - [ ] **S0.2**  (needs: -)

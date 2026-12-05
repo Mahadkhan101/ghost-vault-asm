@@ -6,8 +6,35 @@ rem  Usage: double-click it, or run "build.bat" from the repo root.
 rem ============================================================
 setlocal
 
-rem ---- Paths (change these if your computer is different) ----
-set "IRVINE=C:\asmbook-main\asmbook-main\Irvine"
+rem ---- Find Irvine32 ----
+rem 1) the IRVINE_DIR environment variable, if it is set
+rem 2) C:\Irvine
+rem 3) C:\asmbook-main\asmbook-main\Irvine
+set "IRVINE="
+if defined IRVINE_DIR (
+    if exist "%IRVINE_DIR%\Irvine32.inc" (
+        set "IRVINE=%IRVINE_DIR%"
+    ) else (
+        echo ERROR: IRVINE_DIR is set to "%IRVINE_DIR%" but Irvine32.inc is not there.
+        exit /b 1
+    )
+)
+if not defined IRVINE if exist "C:\Irvine\Irvine32.inc" set "IRVINE=C:\Irvine"
+if not defined IRVINE if exist "C:\asmbook-main\asmbook-main\Irvine\Irvine32.inc" set "IRVINE=C:\asmbook-main\asmbook-main\Irvine"
+if not defined IRVINE (
+    echo ERROR: Irvine32 not found. Looked in C:\Irvine and C:\asmbook-main\asmbook-main\Irvine.
+    echo Set IRVINE_DIR to the folder that holds Irvine32.inc and Irvine32.lib, for example:
+    echo     setx IRVINE_DIR "D:\path\to\Irvine"
+    echo Then open a NEW terminal and run build.bat again.
+    exit /b 1
+)
+if not exist "%IRVINE%\Irvine32.lib" (
+    echo ERROR: Irvine32.inc found in %IRVINE% but Irvine32.lib is missing there.
+    exit /b 1
+)
+echo Using Irvine32 from %IRVINE%
+
+rem ---- Visual Studio 32-bit setup script ----
 set "VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars32.bat"
 
 rem Folder of this script = repo root
@@ -24,10 +51,6 @@ if not exist "%VCVARS%" (
 )
 if not exist "%VCVARS%" (
     echo ERROR: vcvars32.bat not found. Edit the VCVARS line in build.bat.
-    exit /b 1
-)
-if not exist "%IRVINE%\Irvine32.inc" (
-    echo ERROR: Irvine32.inc not found in %IRVINE%. Edit the IRVINE line in build.bat.
     exit /b 1
 )
 
