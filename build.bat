@@ -66,10 +66,10 @@ del /q "%OUT%\*.obj" 2>nul
 
 rem ---- Assemble every .asm file in the project folder ----
 rem /c = assemble only, /coff = 32-bit object format, /Zi = debug info
-rem /W3 = warnings, /I = where Irvine32.inc is
+rem /W3 = warnings, /I = where Irvine32.inc and ghost.inc are
 for %%f in ("%SRC%\*.asm") do (
     echo Assembling %%~nxf
-    ml /nologo /c /coff /Zi /W3 /I "%IRVINE%" /Fo"%OUT%\%%~nf.obj" "%%f"
+    ml /nologo /c /coff /Zi /W3 /I "%SRC%" /I "%IRVINE%" /Fo"%OUT%\%%~nf.obj" "%%f"
     if errorlevel 1 (
         echo BUILD FAILED while assembling %%~nxf
         exit /b 1

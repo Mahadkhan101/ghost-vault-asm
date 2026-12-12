@@ -18,5 +18,13 @@
     <MASM Include="main.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="util.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ghost.inc">
+      <Filter>Header Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

@@ -153,6 +153,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <MASM Include="main.asm" />
+    <MASM Include="util.asm" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ghost.inc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
