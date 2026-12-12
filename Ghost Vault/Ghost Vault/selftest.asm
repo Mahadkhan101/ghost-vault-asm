@@ -75,8 +75,10 @@ pcColonName BYTE "    ParseChoice(",22h,":",22h,") = invalid",0
 ; ----- S2.1: BMP checks (T7) -----
 ; Test pictures are built in memory by MakeTestBmp, so the test
 ; does not depend on files or on the working folder.
-TEST_BMP_MAX = 4096                           ; biggest test picture: 54 + 24*100 = 2454 bytes
-testBmp      BYTE TEST_BMP_MAX DUP(0)
+TEST_BMP_MAX = 98304                          ; biggest test picture: 54 + 24*3930 = 94374 bytes
+.data?                                        ; not stored in the .exe, only reserved
+testBmp      BYTE TEST_BMP_MAX DUP(?)
+.data
 testBmpSize  DWORD 0                          ; file size from MakeTestBmp
 t7w1Name     BYTE "T7  width 1, 24-bit, height 3 accepted",0
 t7w5Name     BYTE "T7  width 5, 24-bit, height 3 accepted",0
@@ -270,6 +272,85 @@ kdfPassName  BYTE "    different password (",22h,"correct horsf",22h,") gives a 
 kdfEmptyName BYTE "    empty password, salt 00..0F = b70aaad43ff9c391144ae96375b13a64",0
 seedName     BYTE "    DerivePositionSeed(key above) = 57CB3F4F",0
 keyText      BYTE "    key   = ",0
+
+; ----- S5.2: full pipeline (T9, T10, T12, T13) -----
+T9_SECRET_MAX = 10500
+.data?
+t9Secret     BYTE T9_SECRET_MAX DUP(?)            ; filled with a pattern in TestVault
+.data
+t9FileName   BYTE "secret.bin",0
+T9_NAME_LEN  = 10
+t9Pass       BYTE "pass word 1",0
+t9Wrong      BYTE "pass word 2",0
+T9_PASS_LEN  = 11
+filePtr      DWORD 0                              ; file from ExtractCore
+fileLenBack  DWORD 0
+crcBack      DWORD 0
+nameBack     BYTE 256 DUP(0)
+out2Ptr      DWORD 0
+exactLen     DWORD 0                              ; file size that fills the capacity
+t9Tag        BYTE "T9 ",0
+t13Tag       BYTE "T13",0
+widthText    BYTE " width ",0
+commaText    BYTE ", ",0
+roundText2   BYTE " bytes: hide, extract, same bytes and name, headers+padding same (T12)",0
+refuseText   BYTE " bytes (capacity + 1): refused with error 4, no output",0
+stepText     BYTE "      failed at step ",0
+codeText     BYTE ", code ",0
+wrongMemName BYTE "T10 wrong password (in memory) gives error 6 and no file data",0
+plainName    BYTE "    a plain picture with no vault gives error 5",0
+hdrBadName   BYTE "    one header bit changed gives error 5",0
+payBadName   BYTE "    payload carriers changed gives error 6",0
+saltName     BYTE "    hiding the same file twice gives different pictures (new salt)",0
+dotsName     BYTE "    stored name ",22h,"..",22h," is rejected with error 6",0
+slashName    BYTE "    stored name ",22h,"sub\",22h," (empty after stripping) is rejected with error 6",0
+evilName     BYTE "    stored name ",22h,"..\evil.txt",22h," is saved as ",22h,"evil.txt",22h,0
+nameDots     BYTE "..",0
+nameSlash    BYTE "sub\",0
+nameEvil     BYTE "..\evil.txt",0
+nameEvilOut  BYTE "evil.txt",0
+fnPath1      BYTE "C:\docs\a\secret.txt",0
+fnPath2      BYTE "a/b.txt",0
+fnPath3      BYTE "plain.txt",0
+fnPath4      BYTE "dir\",0
+fn1Name      BYTE "    FileNamePart(",22h,"C:\docs\a\secret.txt",22h,") = ",22h,"secret.txt",22h,0
+fn2Name      BYTE "    FileNamePart(",22h,"a/b.txt",22h,") = ",22h,"b.txt",22h,0
+fn3Name      BYTE "    FileNamePart(",22h,"plain.txt",22h,") = ",22h,"plain.txt",22h,0
+fn4Name      BYTE "    FileNamePart(",22h,"dir\",22h,") = ",22h,22h,0
+; T10 with real files in the current folder (all deleted at the end)
+t10Cover     BYTE "gv_t10_cover.bmp",0
+t10Secret    BYTE "gv_t10_secret.txt",0
+t10Out       BYTE "gv_t10_out.bmp",0
+emptyFolder  BYTE 0
+t10SameName  BYTE "    HideFile with output = cover is refused with error 11",0
+t10HideName  BYTE "    HideFile to a new file returns OK",0
+t10WrongName BYTE "T10 ExtractFile with a wrong password gives error 6",0
+t10NoneName  BYTE "T10 ... and no output file was created",0
+t10PlainName BYTE "    ExtractFile on the plain cover gives error 5",0
+t10RightName BYTE "    ExtractFile with the right password returns OK",0
+t10BackName  BYTE "    the extracted file equals the original",0
+
+; ----- S6.1: LCG and scatter walker (T6) -----
+walkT        WALKER <>
+lcgState     DWORD 0
+BITMAP_DWORDS = 400                           ; 12800 bits, enough for M = 12345
+seenBits     DWORD BITMAP_DWORDS DUP(0)       ; bit v = 1 after position v was given
+lcg1Name     BYTE "    LcgNext from 0 = 3C6EF35F",0
+lcg2Name     BYTE "    LcgNext again  = 47502932",0
+lcg3Name     BYTE "    LcgNext again  = D1CCF6E9",0
+lcg4Name     BYTE "    LcgNext from 12345678 = 75432777",0
+mask1Name    BYTE "    ScatterStart M = 1   -> mask 1 (k at least 1)",0
+mask2Name    BYTE "    ScatterStart M = 2   -> mask 1",0
+mask3Name    BYTE "    ScatterStart M = 3   -> mask 3",0
+mask100Name  BYTE "    ScatterStart M = 100 -> mask 127",0
+mask128Name  BYTE "    ScatterStart M = 128 -> mask 127",0
+mask129Name  BYTE "    ScatterStart M = 129 -> mask 255",0
+t6Text1      BYTE "T6  walker gives each of 0..M-1 exactly once, M = ",0
+t6Text2      BYTE ", seed ",0
+t6Empty      BYTE 0
+t6BadText    BYTE "      repeated or out of range: ",0
+spreadName   BYTE "T6  100-byte payload in a 100 x 280 picture changes carriers above 42000 (scattered)",0
+lowName      BYTE "    ... and changes fewer than half of carriers 448..1247 (not plain order)",0
 
 .code
 
@@ -1189,6 +1270,420 @@ ENDIF
 TestKdf ENDP
 
 ; ------------------------------------------------------------
+; RoundTrip (S5.2, T9/T12/T13): hide fileLen bytes of t9Secret in
+; a width x rows test picture with HideCore, then:
+;   expectHide = ERR_TOO_BIG: hiding must be refused, no output
+;   expectHide = ERR_OK:      header bytes and padding unchanged,
+;                             only bit 0 changed (T12), and
+;                             ExtractCore gives back the same bytes
+;                             and the same name
+; Prints one PASS/FAIL line; on FAIL also the step and the code.
+; Receives: pTag ("T9 " or "T13"), imgWidth, rows, fileLen, expectHide
+; ------------------------------------------------------------
+RoundTrip PROC USES ebx, pTag:PTR BYTE, imgWidth:DWORD, rows:DWORD, fileLen:DWORD, expectHide:DWORD
+    LOCAL step:DWORD, code:DWORD
+    mov  outPtr, 0
+    mov  filePtr, 0
+    INVOKE MakeTestBmp, imgWidth, rows, 24, 0
+
+    ; "T9  width 100, 10240"
+    INVOKE PrintText, pTag
+    INVOKE PrintText, ADDR widthText
+    INVOKE PrintDec32, imgWidth
+    INVOKE PrintText, ADDR commaText
+    INVOKE PrintDec32, fileLen
+
+    mov  step, 1                        ; step 1: hide
+    INVOKE HideCore, ADDR testBmp, testBmpSize, ADDR t9Secret, fileLen,
+           ADDR t9FileName, ADDR t9Pass, T9_PASS_LEN, ADDR outPtr
+    mov  code, eax
+    cmp  eax, expectHide
+    jne  Failed
+    cmp  expectHide, ERR_OK
+    je   HiddenOk
+    mov  step, 2                        ; step 2: refused, so no output
+    cmp  outPtr, 0
+    jne  Failed
+    mov  ebx, OFFSET refuseText
+    jmp  Passed
+
+HiddenOk:
+    mov  step, 3                        ; step 3: T12 checks
+    INVOKE BytesDiffer, outPtr, ADDR testBmp, BMP_MIN_SIZE
+    cmp  eax, 1
+    je   Failed                         ; a header byte changed
+    INVOKE PaddingSame, outPtr, ADDR testBmp
+    cmp  eax, 0
+    je   Failed                         ; a padding byte changed
+    INVOKE LowBitsOnly, ADDR testBmp, outPtr, testBmpSize
+    cmp  eax, 0
+    je   Failed                         ; more than bit 0 changed
+
+    mov  step, 4                        ; step 4: extract
+    INVOKE ExtractCore, outPtr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    mov  code, eax
+    cmp  eax, ERR_OK
+    jne  Failed
+
+    mov  step, 5                        ; step 5: same size, bytes, name
+    mov  eax, fileLenBack
+    mov  code, eax
+    cmp  eax, fileLen
+    jne  Failed
+    INVOKE BytesDiffer, filePtr, ADDR t9Secret, fileLen
+    cmp  eax, 1
+    je   Failed
+    INVOKE Str_compare, ADDR nameBack, ADDR t9FileName
+    jne  Failed
+    mov  ebx, OFFSET roundText2
+
+Passed:
+    INVOKE ReportResult, ebx, 1
+    jmp  FreeAll
+Failed:
+    INVOKE ReportResult, ADDR roundText2, 0
+    INVOKE PrintText, ADDR stepText
+    INVOKE PrintDec32, step
+    INVOKE PrintText, ADDR codeText
+    INVOKE PrintDec32, code
+    INVOKE PrintCrlf
+FreeAll:
+    INVOKE FreeBuf, outPtr
+    INVOKE FreeBuf, filePtr
+    mov  outPtr, 0
+    mov  filePtr, 0
+    ret
+RoundTrip ENDP
+
+; ------------------------------------------------------------
+; SizeSet: RoundTrip with 0, 1, 100 and 10240 bytes, exactly the
+; capacity, and capacity + 1 (must be refused), for one picture size.
+; ------------------------------------------------------------
+SizeSet PROC, pTag:PTR BYTE, imgWidth:DWORD, rows:DWORD
+    INVOKE RoundTrip, pTag, imgWidth, rows, 0, ERR_OK
+    INVOKE RoundTrip, pTag, imgWidth, rows, 1, ERR_OK
+    INVOKE RoundTrip, pTag, imgWidth, rows, 100, ERR_OK
+    INVOKE RoundTrip, pTag, imgWidth, rows, 10240, ERR_OK
+
+    ; file size that makes payloadLen = capacity exactly
+    INVOKE MakeTestBmp, imgWidth, rows, 24, 0
+    INVOKE GetCarrierCount, ADDR testBmp
+    INVOKE GetCapacity, eax
+    sub  eax, T9_NAME_LEN + PAYLOAD_EXTRA
+    mov  exactLen, eax
+    INVOKE RoundTrip, pTag, imgWidth, rows, exactLen, ERR_OK
+    mov  eax, exactLen
+    inc  eax
+    INVOKE RoundTrip, pTag, imgWidth, rows, eax, ERR_TOO_BIG
+    ret
+SizeSet ENDP
+
+; ------------------------------------------------------------
+; NameCheck: hide 5 bytes under a strange stored name, extract,
+; and compare the result code (and the name if OK).
+; Receives: pStored = name given to HideCore, expected = result,
+;           pExpName = expected name after extraction (if OK), pTestName
+; ------------------------------------------------------------
+NameCheck PROC, pStored:PTR BYTE, expected:DWORD, pExpName:PTR BYTE, pTestName:PTR BYTE
+    INVOKE MakeTestBmp, 100, 30, 24, 0
+    INVOKE HideCore, ADDR testBmp, testBmpSize, ADDR t9Secret, 5,
+           pStored, ADDR t9Pass, T9_PASS_LEN, ADDR outPtr
+    INVOKE ExtractCore, outPtr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    cmp  eax, expected
+    jne  Failed
+    cmp  eax, ERR_OK
+    jne  Passed
+    INVOKE Str_compare, ADDR nameBack, pExpName
+    jne  Failed
+Passed:
+    INVOKE ReportResult, pTestName, 1
+    jmp  Done
+Failed:
+    INVOKE ReportResult, pTestName, 0
+Done:
+    INVOKE FreeBuf, outPtr
+    INVOKE FreeBuf, filePtr
+    mov  outPtr, 0
+    mov  filePtr, 0
+    ret
+NameCheck ENDP
+
+; ------------------------------------------------------------
+; TestVault (S5.2): the whole pipeline.
+;   T9  round trips in a 100 x 280 picture (no padding)
+;   T13 the same with widths 5 and 7 (real padding)
+;   T10 wrong password: error 6 and no file
+;   plus: error 5 on a plain picture, damaged header/payload,
+;   unsafe stored names, FileNamePart
+; ------------------------------------------------------------
+TestVault PROC USES ecx
+    ; secret data: 0, 13, 26, ... (i * 13, low byte)
+    mov  ecx, 0
+    mov  al, 0
+FillLoop:
+    mov  t9Secret[ecx], al
+    add  al, 13
+    inc  ecx
+    cmp  ecx, T9_SECRET_MAX
+    jb   FillLoop
+
+    ; ---- FileNamePart ----
+    INVOKE FileNamePart, ADDR fnPath1
+    INVOKE CheckEqual32, ADDR fn1Name, eax, OFFSET fnPath1 + 10
+    INVOKE FileNamePart, ADDR fnPath2
+    INVOKE CheckEqual32, ADDR fn2Name, eax, OFFSET fnPath2 + 2
+    INVOKE FileNamePart, ADDR fnPath3
+    INVOKE CheckEqual32, ADDR fn3Name, eax, OFFSET fnPath3
+    INVOKE FileNamePart, ADDR fnPath4
+    INVOKE CheckEqual32, ADDR fn4Name, eax, OFFSET fnPath4 + 4
+
+    ; ---- T9 and T13 (with T12 inside every round trip) ----
+    INVOKE SizeSet, ADDR t9Tag, 100, 280     ; N = 84000
+    INVOKE SizeSet, ADDR t13Tag, 5, 5500     ; N = 82500, 1 padding byte per row
+    INVOKE SizeSet, ADDR t13Tag, 7, 3930     ; N = 82530, 3 padding bytes per row
+
+    ; ---- wrong password, in memory (T10) ----
+    INVOKE MakeTestBmp, 100, 30, 24, 0       ; N = 9000
+    INVOKE HideCore, ADDR testBmp, testBmpSize, ADDR t9Secret, 100,
+           ADDR t9FileName, ADDR t9Pass, T9_PASS_LEN, ADDR outPtr
+    INVOKE ExtractCore, outPtr, testBmpSize, ADDR t9Wrong, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    mov  ecx, 0
+    cmp  eax, ERR_BAD_PASSWORD
+    jne  WrongDone
+    cmp  filePtr, 0
+    jne  WrongDone
+    mov  ecx, 1
+WrongDone:
+    INVOKE ReportResult, ADDR wrongMemName, ecx
+
+    ; ---- same file hidden twice: different pictures ----
+    INVOKE HideCore, ADDR testBmp, testBmpSize, ADDR t9Secret, 100,
+           ADDR t9FileName, ADDR t9Pass, T9_PASS_LEN, ADDR out2Ptr
+    INVOKE BytesDiffer, outPtr, out2Ptr, testBmpSize
+    INVOKE ReportResult, ADDR saltName, eax
+    INVOKE FreeBuf, out2Ptr
+
+    ; ---- one header bit changed (carrier 100 is in the salt) ----
+    INVOKE MakeOutputCopy, outPtr, testBmpSize, ADDR out2Ptr
+    INVOKE ExtractBit, out2Ptr, 100
+    xor  eax, 1
+    INVOKE EmbedBit, out2Ptr, 100, eax
+    INVOKE ExtractCore, out2Ptr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    INVOKE CheckEqual32, ADDR hdrBadName, eax, ERR_NO_VAULT
+    INVOKE FreeBuf, out2Ptr
+
+    ; ---- every payload carrier changed ----
+    INVOKE FlipCarriers, outPtr, HEADER_BITS, 1
+    INVOKE ExtractCore, outPtr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    INVOKE CheckEqual32, ADDR payBadName, eax, ERR_BAD_PASSWORD
+    INVOKE FreeBuf, outPtr
+    mov  outPtr, 0
+
+    ; ---- plain picture ----
+    INVOKE MakeTestBmp, 100, 30, 24, 0
+    INVOKE ExtractCore, ADDR testBmp, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
+           ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
+    INVOKE CheckEqual32, ADDR plainName, eax, ERR_NO_VAULT
+
+    ; ---- unsafe stored names ----
+    INVOKE NameCheck, ADDR nameDots, ERR_BAD_PASSWORD, ADDR nameDots, ADDR dotsName
+    INVOKE NameCheck, ADDR nameSlash, ERR_BAD_PASSWORD, ADDR nameSlash, ADDR slashName
+    INVOKE NameCheck, ADDR nameEvil, ERR_OK, ADDR nameEvilOut, ADDR evilName
+    ret
+TestVault ENDP
+
+; ------------------------------------------------------------
+; TestVaultFiles (S5.2, T10): HideFile and ExtractFile with real
+; files in the current folder. A wrong password must not create
+; the output file. All test files are deleted at the end.
+; ------------------------------------------------------------
+TestVaultFiles PROC USES ecx
+    INVOKE DeleteFile, ADDR t10Secret
+    INVOKE DeleteFile, ADDR t10Out
+    INVOKE MakeTestBmp, 100, 30, 24, 0
+    INVOKE SaveFile, ADDR t10Cover, ADDR testBmp, testBmpSize
+    INVOKE SaveFile, ADDR t10Secret, ADDR t8Text, T8_LEN
+
+    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Cover, ADDR t9Pass
+    INVOKE CheckEqual32, ADDR t10SameName, eax, ERR_INPUT
+    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Out, ADDR t9Pass
+    INVOKE CheckEqual32, ADDR t10HideName, eax, ERR_OK
+    INVOKE DeleteFile, ADDR t10Secret   ; extraction must make it again
+
+    INVOKE ExtractFile, ADDR t10Out, ADDR emptyFolder, ADDR t9Wrong
+    INVOKE CheckEqual32, ADDR t10WrongName, eax, ERR_BAD_PASSWORD
+    INVOKE LoadFile, ADDR t10Secret, ADDR filePtr, ADDR fileLenBack
+    INVOKE CheckEqual32, ADDR t10NoneName, eax, ERR_FILE
+    INVOKE FreeBuf, filePtr
+
+    INVOKE ExtractFile, ADDR t10Cover, ADDR emptyFolder, ADDR t9Pass
+    INVOKE CheckEqual32, ADDR t10PlainName, eax, ERR_NO_VAULT
+
+    INVOKE ExtractFile, ADDR t10Out, ADDR emptyFolder, ADDR t9Pass
+    INVOKE CheckEqual32, ADDR t10RightName, eax, ERR_OK
+    INVOKE LoadFile, ADDR t10Secret, ADDR filePtr, ADDR fileLenBack
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  BackDone
+    cmp  fileLenBack, T8_LEN
+    jne  BackDone
+    INVOKE BytesDiffer, filePtr, ADDR t8Text, T8_LEN
+    cmp  eax, 0
+    jne  BackDone
+    mov  ecx, 1
+BackDone:
+    INVOKE ReportResult, ADDR t10BackName, ecx
+    INVOKE FreeBuf, filePtr
+    mov  filePtr, 0
+
+    INVOKE DeleteFile, ADDR t10Cover
+    INVOKE DeleteFile, ADDR t10Secret
+    INVOKE DeleteFile, ADDR t10Out
+    ret
+TestVaultFiles ENDP
+
+; ------------------------------------------------------------
+; MaskOf: ScatterStart for M positions, return the walker's mask.
+; ------------------------------------------------------------
+MaskOf PROC, positions:DWORD
+    INVOKE ScatterStart, ADDR walkT, 1, positions
+    mov  eax, walkT.bitMask
+    ret
+MaskOf ENDP
+
+; ------------------------------------------------------------
+; WalkCheck (S6.1, T6): take M positions from the walker and mark
+; each one in the seenBits bitmap with BTS. BTS copies the old bit
+; into the carry flag, so CF = 1 means "seen before" = a repeat.
+; M distinct values all below M means every value came once.
+; Receives: positions = M, seed
+; ------------------------------------------------------------
+WalkCheck PROC USES ebx ecx, positions:DWORD, seed:DWORD
+    INVOKE PrintText, ADDR t6Text1      ; "T6 ... M = 1000, seed 12345678"
+    INVOKE PrintDec32, positions
+    INVOKE PrintText, ADDR t6Text2
+    INVOKE PrintHex32, seed
+
+    INVOKE WipeBytes, ADDR seenBits, BITMAP_DWORDS * 4
+    INVOKE ScatterStart, ADDR walkT, seed, positions
+    mov  ecx, positions
+NextPos:
+    INVOKE ScatterNext, ADDR walkT      ; EAX = v
+    cmp  eax, positions
+    jae  Bad                            ; out of range
+    mov  ebx, eax
+    shr  ebx, 5                         ; DWORD number = v / 32
+    push eax
+    and  eax, 31                        ; bit number inside it = v MOD 32
+    bts  seenBits[ebx*4], eax           ; set the bit, old bit -> CF
+    pop  eax
+    jc   Bad                            ; it was already set: repeat
+    dec  ecx
+    jnz  NextPos
+    INVOKE ReportResult, ADDR t6Empty, 1
+    ret
+Bad:
+    INVOKE ReportResult, ADDR t6Empty, 0
+    INVOKE PrintText, ADDR t6BadText
+    INVOKE PrintDec32, eax
+    INVOKE PrintCrlf
+    ret
+WalkCheck ENDP
+
+; ------------------------------------------------------------
+; ChangedCarriers: how many carriers first..last-1 differ between
+; two pictures of the same size.
+; Returns: EAX = count
+; ------------------------------------------------------------
+ChangedCarriers PROC USES ebx ecx edx esi edi, pA:PTR BYTE, pB:PTR BYTE, first:DWORD, last:DWORD
+    mov  ebx, first
+    mov  ecx, 0
+CarrLoop:
+    cmp  ebx, last
+    jae  Done
+    INVOKE CarrierOffset, pA, ebx
+    mov  esi, pA
+    mov  edi, pB
+    mov  dl, [esi + eax]
+    cmp  dl, [edi + eax]
+    je   Same
+    inc  ecx
+Same:
+    inc  ebx
+    jmp  CarrLoop
+Done:
+    mov  eax, ecx
+    ret
+ChangedCarriers ENDP
+
+; ------------------------------------------------------------
+; TestScatter (S6.1, T6): LCG known values, masks, the walker
+; permutation test, and that a real payload is spread out.
+; ------------------------------------------------------------
+TestScatter PROC USES ecx
+    mov  lcgState, 0
+    INVOKE LcgNext, ADDR lcgState
+    INVOKE CheckEqual32, ADDR lcg1Name, eax, 3C6EF35Fh
+    INVOKE LcgNext, ADDR lcgState
+    INVOKE CheckEqual32, ADDR lcg2Name, eax, 47502932h
+    INVOKE LcgNext, ADDR lcgState
+    INVOKE CheckEqual32, ADDR lcg3Name, eax, 0D1CCF6E9h
+    mov  lcgState, 12345678h
+    INVOKE LcgNext, ADDR lcgState
+    INVOKE CheckEqual32, ADDR lcg4Name, eax, 75432777h
+
+    INVOKE MaskOf, 1
+    INVOKE CheckEqual32, ADDR mask1Name, eax, 1
+    INVOKE MaskOf, 2
+    INVOKE CheckEqual32, ADDR mask2Name, eax, 1
+    INVOKE MaskOf, 3
+    INVOKE CheckEqual32, ADDR mask3Name, eax, 3
+    INVOKE MaskOf, 100
+    INVOKE CheckEqual32, ADDR mask100Name, eax, 127
+    INVOKE MaskOf, 128
+    INVOKE CheckEqual32, ADDR mask128Name, eax, 127
+    INVOKE MaskOf, 129
+    INVOKE CheckEqual32, ADDR mask129Name, eax, 255
+
+    INVOKE WalkCheck, 1, 12345678h
+    INVOKE WalkCheck, 2, 12345678h
+    INVOKE WalkCheck, 3, 12345678h
+    INVOKE WalkCheck, 100, 12345678h
+    INVOKE WalkCheck, 1000, 12345678h
+    INVOKE WalkCheck, 12345, 12345678h
+    INVOKE WalkCheck, 12345, 0          ; a second seed
+    INVOKE WalkCheck, 12345, 57CB3F4Fh  ; the seed from the KDF test
+
+    ; a real payload: 100 bytes = 800 bits in N = 84000 carriers.
+    ; In plain order only carriers 448..1247 could change.
+    INVOKE MakeTestBmp, 100, 280, 24, 0
+    INVOKE HideCore, ADDR testBmp, testBmpSize, ADDR t9Secret, 100 - T9_NAME_LEN - PAYLOAD_EXTRA,
+           ADDR t9FileName, ADDR t9Pass, T9_PASS_LEN, ADDR outPtr
+    INVOKE ChangedCarriers, ADDR testBmp, outPtr, 42000, 84000
+    mov  ecx, 0
+    cmp  eax, 0
+    je   SpreadDone
+    mov  ecx, 1
+SpreadDone:
+    INVOKE ReportResult, ADDR spreadName, ecx
+    INVOKE ChangedCarriers, ADDR testBmp, outPtr, HEADER_BITS, HEADER_BITS + 800
+    mov  ecx, 0
+    cmp  eax, 200                       ; plain order would change about 400 here
+    jae  LowDone
+    mov  ecx, 1
+LowDone:
+    INVOKE ReportResult, ADDR lowName, ecx
+    INVOKE FreeBuf, outPtr
+    mov  outPtr, 0
+    ret
+TestScatter ENDP
+
+; ------------------------------------------------------------
 ; RunAllTests: run every test and print a summary.
 ; Returns: EAX = number of failed tests (0 = all passed)
 ; ------------------------------------------------------------
@@ -1213,6 +1708,9 @@ RunAllTests PROC
     INVOKE TestReport                   ; S4.2 (T11)
     INVOKE TestRandom                   ; S4.3
     INVOKE TestKdf                      ; S5.1
+    INVOKE TestVault                    ; S5.2 (T9, T10, T12, T13)
+    INVOKE TestVaultFiles               ; S5.2 (T10 with real files)
+    INVOKE TestScatter                  ; S6.1 (T6)
 
     ; summary line: "Passed: N   Failed: M"
     INVOKE PrintText, ADDR sumText1

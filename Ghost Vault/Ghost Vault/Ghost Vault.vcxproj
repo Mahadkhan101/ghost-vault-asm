@@ -161,6 +161,7 @@
     <MASM Include="stego.asm" />
     <MASM Include="report.asm" />
     <MASM Include="kdf.asm" />
+    <MASM Include="vault.asm" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc" />

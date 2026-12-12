@@ -3,8 +3,14 @@
 ; carrier bytes (the colour bytes of the picture).
 ;   S3.2: EmbedBit, ExtractBit, EmbedBytes, ExtractBytes (plain order)
 ;   S3.3: HideInCopy (always hides in a new copy of the cover)
-;         For now the data goes in plain order right after the
-;         448 header carriers. S6.1 will scatter it with the LCG.
+;         It uses plain order after the 448 header carriers; it is
+;         kept as the S3.3 test helper. The real pipeline (HideCore
+;         in vault.asm) uses the scattered EmbedPayload below.
+;   S5.2: EmbedHeader, ExtractHeader (56-byte vault header, carriers 0..447)
+;         EmbedPayload, ExtractPayload (the encrypted payload)
+;   S6.1: LcgNext, ScatterStart, ScatterNext: the payload bits are
+;         scattered over carriers 448..N-1 in an order that only the
+;         right key can repeat. The header stays in plain order.
 ;
 ; Bit order: the LOWEST bit of each data byte goes first, so data
 ; byte k uses carriers start+8k (bit 0) ... start+8k+7 (bit 7).
@@ -193,5 +199,223 @@ TooBig:
     mov  eax, ERR_TOO_BIG
     ret
 HideInCopy ENDP
+
+; ------------------------------------------------------------
+; EmbedHeader (S5.2): write the 56-byte vault header into carriers
+; 0..447 in plain order.
+; Receives: pBmp, pHdr = a VAULTHDR
+; Returns:  EAX = ERR_OK, or ERR_TOO_BIG if the picture has < 448 carriers
+; ------------------------------------------------------------
+EmbedHeader PROC, pBmp:PTR BYTE, pHdr:PTR BYTE
+    INVOKE EmbedBytes, pBmp, 0, pHdr, HEADER_SIZE
+    ret
+EmbedHeader ENDP
+
+; ------------------------------------------------------------
+; ExtractHeader (S5.2): read the 56-byte header from carriers
+; 0..447 and check it:
+;   magic = "GVLT", version = 1, headerCrc = CRC32 of bytes 0..51
+; Receives: pBmp, pHdr = a VAULTHDR to fill
+; Returns:  EAX = ERR_OK, or ERR_NO_VAULT if anything is wrong
+; ------------------------------------------------------------
+ExtractHeader PROC USES ebx, pBmp:PTR BYTE, pHdr:PTR BYTE
+    INVOKE ExtractBytes, pBmp, 0, pHdr, HEADER_SIZE
+    cmp  eax, ERR_OK
+    jne  NoVault                        ; picture too small for a header
+    mov  ebx, pHdr
+    cmp  DWORD PTR (VAULTHDR PTR [ebx]).magic, VAULT_MAGIC
+    jne  NoVault                        ; first 4 bytes are not "GVLT"
+    cmp  (VAULTHDR PTR [ebx]).version, VAULT_VERSION
+    jne  NoVault
+    INVOKE CalcCrc32, pHdr, HDR_CRC_BYTES
+    cmp  eax, (VAULTHDR PTR [ebx]).headerCrc
+    jne  NoVault                        ; header damaged
+    mov  eax, ERR_OK
+    ret
+NoVault:
+    mov  eax, ERR_NO_VAULT
+    ret
+ExtractHeader ENDP
+
+; ------------------------------------------------------------
+; LcgNext (S6.1): one step of our linear congruential generator.
+;   state = state * 1664525 + 1013904223   (32-bit, wraps around)
+; IMUL keeps only the low 32 bits of the product, which is exactly
+; the "mod 2^32" we want (low bits are the same signed or unsigned).
+; Receives: pState = address of the DWORD state
+; Returns:  EAX = the new state (also stored back)
+; ------------------------------------------------------------
+LcgNext PROC USES ebx, pState:PTR DWORD
+    mov  ebx, pState
+    mov  eax, [ebx]
+    imul eax, eax, LCG_MUL              ; low 32 bits of state * 1664525
+    add  eax, LCG_ADD                   ; + 1013904223 (carry is thrown away)
+    mov  [ebx], eax
+    ret
+LcgNext ENDP
+
+; ------------------------------------------------------------
+; ScatterStart (S6.1): get a walker ready for M = range positions.
+;   mask = 2^k - 1 for the smallest k (at least 1) with 2^k >= M
+; Example: M = 100 -> 2^7 = 128 -> mask = 127.
+; Receives: pWalk, seed (from DerivePositionSeed), positions = M (> 0)
+; Returns:  EAX = ERR_OK
+; ------------------------------------------------------------
+ScatterStart PROC USES ebx, pWalk:PTR WALKER, seed:DWORD, positions:DWORD
+    mov  ebx, pWalk
+    mov  eax, seed
+    mov  (WALKER PTR [ebx]).lcgState, eax
+    mov  eax, positions
+    mov  (WALKER PTR [ebx]).posCount, eax
+
+    mov  eax, 2                         ; 2^k, starting with k = 1
+PowerLoop:
+    cmp  eax, positions
+    jae  Found                          ; unsigned: 2^k >= M
+    shl  eax, 1                         ; next power of 2
+    jc   AllBits                        ; went past 2^31: k = 32
+    jmp  PowerLoop
+Found:
+    dec  eax                            ; 2^k - 1 = k one-bits
+    mov  (WALKER PTR [ebx]).bitMask, eax
+    mov  eax, ERR_OK
+    ret
+AllBits:
+    mov  (WALKER PTR [ebx]).bitMask, 0FFFFFFFFh
+    mov  eax, ERR_OK
+    ret
+ScatterStart ENDP
+
+; ------------------------------------------------------------
+; ScatterNext (S6.1): the next payload position, 0..M-1.
+;   repeat: state = LcgNext(state); v = state AND mask
+;   until v < M                       ("cycle-walking")
+; Why every position comes exactly once in the first M calls: the
+; low k bits of this LCG run through all 2^k values before any
+; value repeats (full period), and we only skip the values >= M.
+; Because 2^k < 2*M, on average fewer than 2 tries are needed.
+; Receives: pWalk
+; Returns:  EAX = position v (0 .. M-1)
+; ------------------------------------------------------------
+ScatterNext PROC USES ebx, pWalk:PTR WALKER
+    mov  ebx, pWalk
+TryAgain:
+    INVOKE LcgNext, ebx                 ; state is the first field, so &state = pWalk
+    and  eax, (WALKER PTR [ebx]).bitMask   ; keep the low k bits
+    cmp  eax, (WALKER PTR [ebx]).posCount
+    jae  TryAgain                       ; outside 0..M-1: skip it
+    ret
+ScatterNext ENDP
+
+; ------------------------------------------------------------
+; PayloadRange: M = N - 448, and check that dataLen bytes fit.
+; Used by EmbedPayload and ExtractPayload.
+; Receives: pBmp, dataLen
+; Returns:  EAX = M, or 0 if the payload does not fit
+; ------------------------------------------------------------
+PayloadRange PROC USES ebx edx, pBmp:PTR BYTE, dataLen:DWORD
+    INVOKE GetCarrierCount, pBmp
+    cmp  eax, HEADER_BITS
+    jbe  NoRoom                         ; no carriers after the header
+    sub  eax, HEADER_BITS
+    mov  ebx, eax                       ; EBX = M
+    mov  eax, dataLen
+    mov  edx, 8
+    mul  edx                            ; EAX = bits needed
+    jc   NoRoom
+    cmp  eax, ebx
+    ja   NoRoom                         ; more bits than carriers
+    mov  eax, ebx
+    ret
+NoRoom:
+    mov  eax, 0
+    ret
+PayloadRange ENDP
+
+; ------------------------------------------------------------
+; EmbedPayload (S5.2, scattered in S6.1): hide the encrypted payload.
+; Bit j of the payload (lowest bit of each byte first) goes into
+; carrier 448 + ScatterNext(). The walker starts at the seed from
+; DerivePositionSeed, so only the right key gives the same order.
+; Receives: pBmp, pData, dataLen, seed
+; Returns:  EAX = ERR_OK or ERR_TOO_BIG
+; ------------------------------------------------------------
+EmbedPayload PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
+    LOCAL walk:WALKER
+    INVOKE PayloadRange, pBmp, dataLen
+    cmp  eax, 0
+    je   TooBig
+    INVOKE ScatterStart, ADDR walk, seed, eax
+
+    mov  esi, pData                     ; ESI = next data byte
+    mov  ecx, dataLen                   ; ECX = bytes left
+    jecxz Finished
+ByteLoop:
+    mov  dl, [esi]                      ; DL = the data byte
+    mov  edi, 8                         ; EDI = bits left in it
+BitLoop:
+    INVOKE ScatterNext, ADDR walk       ; EAX = position v
+    add  eax, HEADER_BITS               ; carrier = 448 + v
+    INVOKE CarrierOffset, pBmp, eax
+    add  eax, pBmp                      ; EAX = address of the carrier byte
+    mov  dh, [eax]
+    and  dh, 0FEh                       ; clear the lowest bit
+    shr  dl, 1                          ; next data bit -> carry
+    adc  dh, 0                          ; carry -> lowest bit
+    mov  [eax], dh
+    dec  edi
+    jnz  BitLoop
+    inc  esi
+    dec  ecx
+    jnz  ByteLoop
+Finished:
+    mov  eax, ERR_OK
+    ret
+TooBig:
+    mov  eax, ERR_TOO_BIG
+    ret
+EmbedPayload ENDP
+
+; ------------------------------------------------------------
+; ExtractPayload (S5.2, scattered in S6.1): read the payload back
+; from the same positions in the same order (same seed).
+; SHR the carrier byte (lowest bit -> carry), RCR it into DL.
+; Receives: pBmp, pData = buffer, dataLen, seed
+; Returns:  EAX = ERR_OK or ERR_TOO_BIG
+; ------------------------------------------------------------
+ExtractPayload PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
+    LOCAL walk:WALKER
+    INVOKE PayloadRange, pBmp, dataLen
+    cmp  eax, 0
+    je   TooBig
+    INVOKE ScatterStart, ADDR walk, seed, eax
+
+    mov  esi, pData
+    mov  ecx, dataLen
+    jecxz Finished
+ByteLoop:
+    mov  dl, 0
+    mov  edi, 8
+BitLoop:
+    INVOKE ScatterNext, ADDR walk
+    add  eax, HEADER_BITS
+    INVOKE CarrierOffset, pBmp, eax
+    add  eax, pBmp
+    mov  dh, [eax]
+    shr  dh, 1                          ; lowest bit -> carry
+    rcr  dl, 1                          ; carry -> top of DL
+    dec  edi
+    jnz  BitLoop
+    mov  [esi], dl
+    inc  esi
+    dec  ecx
+    jnz  ByteLoop
+Finished:
+    mov  eax, ERR_OK
+    ret
+TooBig:
+    mov  eax, ERR_TOO_BIG
+    ret
+ExtractPayload ENDP
 
 END

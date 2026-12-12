@@ -101,7 +101,7 @@ How to use this file (both of us):
 
 Note: Checkpoint at the end of today: if S5.2 is not finished, skip S6.1. Keep the payload in plain order and use our own LCG to make the salt and nonce instead (replace Randomize in S4.3). That still satisfies the LCG requirement.
 
-- [ ] **S5.2**  (needs: S3.3, S4.1, S5.1)
+- [x] **S5.2**  (needs: S3.3, S4.1, S5.1)
   - Do: Define the VAULTHDR STRUCT. Write the payload builder and parser, EmbedHeader and ExtractHeader with the header CRC. Build HideFile and ExtractFile (menu 1 and 2) using sequential positions for now.
   - Done when: T9 and T10 pass
   - Commit message: Add full hide and extract pipeline
@@ -109,7 +109,7 @@ Note: Checkpoint at the end of today: if S5.2 is not finished, skip S6.1. Keep t
   - Do: Demo the pipeline to each other. Each of you explains the part the other one built.
   - Done when: Each person explains the other's main procedure
   - Commit message: No commit (tag v0.5-pipeline)
-- [ ] **S6.1**  (needs: S5.2)
+- [x] **S6.1**  (needs: S5.2)
   - Do: LcgNext, ceil-log2 of M, BuildScatter or an on-the-fly walker with cycle-walking. Add the BTS bitmap test. Switch payload embed and extract to the scatter order.
   - Done when: T6, T9, T12, T13 pass
   - Commit message: Add LCG scatter with cycle-walking

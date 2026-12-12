@@ -61,11 +61,47 @@ BMP_MIN_SIZE   = 54         ; 14 + 40: smallest possible BMP file
 BMP_SIGNATURE  = 4D42h      ; 'BM' read as a little-endian WORD
 HEADER_BITS    = HEADER_SIZE * 8    ; 448 carriers hold the vault header
 
+; ---------- Vault header (S5.2) ----------
+; Stored in plain order in carriers 0..447 (56 bytes x 8 bits).
+VAULTHDR STRUCT
+    magic      BYTE  4 DUP(?)   ; offset 0:  "GVLT"
+    version    BYTE  ?          ; offset 4:  VAULT_VERSION
+    flags      BYTE  ?          ; offset 5:  0 (not used yet)
+    reserved   WORD  ?          ; offset 6:  0
+    payloadLen DWORD ?          ; offset 8:  bytes of encrypted payload
+    salt       BYTE  16 DUP(?)  ; offset 12: for KdfDerive
+    nonce      BYTE  8 DUP(?)   ; offset 28: first half of the CTR counter block
+    tag        BYTE  16 DUP(?)  ; offset 36: zeros (room for a MAC later)
+    headerCrc  DWORD ?          ; offset 52: CalcCrc32 of bytes 0..51
+VAULTHDR ENDS
+
+VAULT_MAGIC    = 544C5647h  ; "GVLT" read as a little-endian DWORD ('G' is the low byte)
+VAULT_VERSION  = 1
+HDR_CRC_BYTES  = 52         ; the header CRC covers bytes 0..51
+PAYLOAD_EXTRA  = 5          ; nameLen byte (1) + CRC32 (4) around name and file
+NAME_MAX       = 255        ; a name length must fit in one byte
+PASS_MAX       = 64         ; longest password we read
+
+; ---------- Scatter walker (S6.1) ----------
+; Gives the payload positions 0..M-1 in a mixed-up order, each
+; exactly once, without any big table (cycle-walking over an LCG).
+WALKER STRUCT
+    lcgState DWORD ?        ; LCG state (must stay the FIRST field)
+    bitMask  DWORD ?        ; 2^k - 1, the smallest 2^k >= M
+    posCount DWORD ?        ; M = number of payload carriers
+WALKER ENDS
+LCG_MUL = 1664525
+LCG_ADD = 1013904223
+
 ; ---------- Windows functions missing from Irvine's SmallWin.inc ----------
 INVALID_FILE_SIZE = 0FFFFFFFFh      ; GetFileSize returns this on error
 GetFileSize PROTO, hFile:DWORD, lpFileSizeHigh:PTR DWORD    ; returns size in EAX
 DeleteFile  EQU <DeleteFileA>
 DeleteFile  PROTO, lpFileName:PTR BYTE                      ; EAX = 0 on failure
+GetFullPathName EQU <GetFullPathNameA>
+GetFullPathName PROTO, lpFileName:PTR BYTE, nBufferLength:DWORD, lpBuffer:PTR BYTE, lpFilePart:PTR DWORD
+lstrcmpi    EQU <lstrcmpiA>
+lstrcmpi    PROTO, lpString1:PTR BYTE, lpString2:PTR BYTE    ; 0 = equal, ignoring case
 
 ; ---------- Procedure prototypes ----------
 ; These are only declarations. The procedures are written in later steps.
@@ -75,7 +111,9 @@ DeleteFile  PROTO, lpFileName:PTR BYTE                      ; EAX = 0 on failure
 LoadFile        PROTO, pPath:PTR BYTE, ppBuf:PTR DWORD, pSize:PTR DWORD
 SaveFile        PROTO, pPath:PTR BYTE, pBuf:PTR BYTE, bufSize:DWORD
 FreeBuf         PROTO, pBuf:PTR BYTE
-ReadPassword    PROTO, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD
+AllocBuf        PROTO, bufSize:DWORD                    ; returns value: zeroed buffer (+1 byte), or 0
+WipeBytes       PROTO, pBuf:PTR BYTE, count:DWORD       ; overwrite with zeros
+ReadPassword    PROTO, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD ; prints * for each key
 ShowError       PROTO, errCode:DWORD                    ; prints "Error N: message"
 GetErrorText    PROTO, errCode:DWORD                    ; returns value: address of the message
 ParseChoice     PROTO, pText:PTR BYTE, textLen:DWORD, maxChoice:DWORD ; returns value: 0..maxChoice, or -1 if invalid
@@ -108,10 +146,21 @@ EmbedBytes      PROTO, pBmp:PTR BYTE, startCarrier:DWORD, pData:PTR BYTE, dataLe
 ExtractBytes    PROTO, pBmp:PTR BYTE, startCarrier:DWORD, pData:PTR BYTE, dataLen:DWORD
 HideInCopy      PROTO, pCover:PTR BYTE, coverSize:DWORD, pData:PTR BYTE, dataLen:DWORD, ppOut:PTR DWORD
 EmbedHeader     PROTO, pBmp:PTR BYTE, pHdr:PTR BYTE     ; 56 bytes into carriers 0..447
-ExtractHeader   PROTO, pBmp:PTR BYTE, pHdr:PTR BYTE     ; checks magic and header CRC
+ExtractHeader   PROTO, pBmp:PTR BYTE, pHdr:PTR BYTE     ; checks magic, version, header CRC
 LcgNext         PROTO, pState:PTR DWORD                 ; returns value: new state
+ScatterStart    PROTO, pWalk:PTR WALKER, seed:DWORD, positions:DWORD
+ScatterNext     PROTO, pWalk:PTR WALKER                 ; returns value: next position 0..M-1
 EmbedPayload    PROTO, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
 ExtractPayload  PROTO, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
+
+; ----- vault.asm (S5.2) -----
+FileNamePart    PROTO, pPath:PTR BYTE                   ; returns value: address of the name after the last \ / :
+HideCore        PROTO, pCover:PTR BYTE, coverSize:DWORD, pSecret:PTR BYTE, secretLen:DWORD,
+                       pName:PTR BYTE, pPass:PTR BYTE, passLen:DWORD, ppOut:PTR DWORD
+ExtractCore     PROTO, pBmp:PTR BYTE, bmpSize:DWORD, pPass:PTR BYTE, passLen:DWORD,
+                       ppFile:PTR DWORD, pFileLen:PTR DWORD, pName:PTR BYTE, pCrc:PTR DWORD
+HideFile        PROTO, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE
+ExtractFile     PROTO, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
 
 ; ----- report.asm -----
 CountChanged    PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE   ; returns value: changed byte count

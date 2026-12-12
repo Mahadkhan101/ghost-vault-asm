@@ -14,6 +14,11 @@
 ;   GhostVault.exe /compare <bmp1> <bmp2>
 ;                              same as menu choice 4 (changed bytes, MSE, PSNR),
 ;                              exit code 0 = OK, otherwise the error code
+;   GhostVault.exe /hide <secret> <cover> <out> <password>
+;   GhostVault.exe /extract <stego> <outFolder> <password>
+;                              same as menu choices 1 and 2. FOR TESTING ONLY:
+;                              a password on the command line can be seen by
+;                              other programs, so the menu is the real way.
 ; ============================================================
 
 INCLUDE ghost.inc
@@ -21,6 +26,7 @@ INCLUDE ghost.inc
 ; Procedures used only inside main.asm (written further down)
 CopyOneFile PROTO, pSrc:PTR BYTE, pDst:PTR BYTE
 ReadPath    PROTO, pBuf:PTR BYTE
+ShowResult  PROTO, errCode:DWORD
 
 INPUT_SIZE = 64             ; max characters read for one menu choice
 MENU_MAX   = 7              ; highest menu choice
@@ -39,8 +45,16 @@ promptMsg BYTE "Your choice: ",0
 badMsg    BYTE "Please enter a number from 0 to 7.",0
 byeMsg    BYTE "Goodbye.",0
 
-hideMsg     BYTE "Hide: not built yet",0
-extractMsg  BYTE "Extract: not built yet",0
+secretPrompt BYTE "Secret file path: ",0
+coverPrompt  BYTE "Cover BMP path: ",0
+outPrompt    BYTE "Output BMP path (a new file): ",0
+stegoPrompt  BYTE "BMP path with hidden data: ",0
+folderPrompt BYTE "Output folder (Enter = current folder): ",0
+passPrompt   BYTE "Password: ",0
+againPrompt  BYTE "Password again: ",0
+noMatchMsg   BYTE "The passwords do not match.",0
+emptyPassMsg BYTE "The password must not be empty.",0
+doneMsg      BYTE "Done.",0
 pathPrompt  BYTE "BMP file path: ",0
 firstPrompt  BYTE "First BMP path (original): ",0
 secondPrompt BYTE "Second BMP path (with hidden data): ",0
@@ -56,15 +70,24 @@ selfTestOpt BYTE "/selftest",0
 copyOpt     BYTE "/copy",0
 infoOpt     BYTE "/info",0
 compareOpt  BYTE "/compare",0
+hideOpt     BYTE "/hide",0
+extractOpt  BYTE "/extract",0
 srcPath     BYTE PATH_SIZE DUP(0)     ; /copy source file
 dstPath     BYTE PATH_SIZE DUP(0)     ; /copy destination file
 pathBuf     BYTE PATH_SIZE DUP(0)     ; a path typed in the menu
 pathBuf2    BYTE PATH_SIZE DUP(0)     ; a second path typed in the menu
+pathBuf3    BYTE PATH_SIZE DUP(0)     ; a third path typed in the menu
+passBuf     BYTE PASS_MAX DUP(0)      ; password (wiped after use)
+passBuf2    BYTE PASS_MAX DUP(0)      ; password typed again (wiped after use)
+passLen     DWORD 0
+passLen2    DWORD 0
 usageMsg    BYTE "Usage: GhostVault.exe                      (menu)",0Dh,0Ah
             BYTE "       GhostVault.exe /selftest            (run all self-tests)",0Dh,0Ah
             BYTE "       GhostVault.exe /copy <source> <dest> (copy a file)",0Dh,0Ah
             BYTE "       GhostVault.exe /info <bmp>          (picture info)",0Dh,0Ah
             BYTE "       GhostVault.exe /compare <bmp1> <bmp2> (compare pictures)",0Dh,0Ah
+            BYTE "       GhostVault.exe /hide <secret> <cover> <out> <password>  (testing only)",0Dh,0Ah
+            BYTE "       GhostVault.exe /extract <stego> <outFolder> <password>  (testing only)",0Dh,0Ah
             BYTE "Put a path in double quotes if it has spaces.",0Dh,0Ah,0
 
 ; Messages for /copy
@@ -100,6 +123,10 @@ main PROC
     je   InfoMode
     INVOKE Str_compare, ADDR argBuf, ADDR compareOpt
     je   CompareMode
+    INVOKE Str_compare, ADDR argBuf, ADDR hideOpt
+    je   HideMode
+    INVOKE Str_compare, ADDR argBuf, ADDR extractOpt
+    je   ExtractMode
 ShowUsage:                                      ; unknown option or missing path
     INVOKE PrintText, ADDR usageMsg
     INVOKE ExitProcess, 1
@@ -139,6 +166,41 @@ CompareMode:
     je   CompareExit
     INVOKE ShowError, ebx
 CompareExit:
+    INVOKE ExitProcess, ebx
+
+HideMode:                                       ; /hide secret cover out password
+    INVOKE NextArg, cmdPos, ADDR srcPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE NextArg, eax, ADDR dstPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE NextArg, eax, ADDR pathBuf, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE NextArg, eax, ADDR passBuf, PASS_MAX
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE HideFile, ADDR srcPath, ADDR dstPath, ADDR pathBuf, ADDR passBuf
+    mov  ebx, eax
+    INVOKE WipeBytes, ADDR passBuf, PASS_MAX
+    INVOKE ShowResult, ebx
+    INVOKE ExitProcess, ebx                     ; exit code = error code (0 = OK)
+
+ExtractMode:                                    ; /extract stego folder password
+    INVOKE NextArg, cmdPos, ADDR srcPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE NextArg, eax, ADDR dstPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE NextArg, eax, ADDR passBuf, PASS_MAX
+    cmp  eax, 0
+    je   ShowUsage
+    INVOKE ExtractFile, ADDR srcPath, ADDR dstPath, ADDR passBuf
+    mov  ebx, eax
+    INVOKE WipeBytes, ADDR passBuf, PASS_MAX
+    INVOKE ShowResult, ebx
     INVOKE ExitProcess, ebx
 
 SelfTestMode:
@@ -259,17 +321,83 @@ ReadPath ENDP
 ; For now each one only prints "not built yet".
 ; Later steps replace the body of their own procedure.
 ; ------------------------------------------------------------
-DoHide PROC USES edx
-    mov  edx, OFFSET hideMsg
+; ------------------------------------------------------------
+; ShowResult: print "Done." for ERR_OK, else "Error N: message".
+; ------------------------------------------------------------
+ShowResult PROC, errCode:DWORD
+    cmp  errCode, ERR_OK
+    jne  ShowIt
+    INVOKE PrintText, ADDR doneMsg
+    INVOKE PrintCrlf
+    ret
+ShowIt:
+    INVOKE ShowError, errCode
+    ret
+ShowResult ENDP
+
+; ------------------------------------------------------------
+; DoHide (menu choice 1, S5.2): ask for the secret file, the cover
+; picture, the output picture and the password (twice), then hide.
+; The password buffers are wiped at the end.
+; ------------------------------------------------------------
+DoHide PROC USES eax edx
+    mov  edx, OFFSET secretPrompt
+    call WriteString
+    INVOKE ReadPath, ADDR pathBuf
+    mov  edx, OFFSET coverPrompt
+    call WriteString
+    INVOKE ReadPath, ADDR pathBuf2
+    mov  edx, OFFSET outPrompt
+    call WriteString
+    INVOKE ReadPath, ADDR pathBuf3
+
+    mov  edx, OFFSET passPrompt
+    call WriteString
+    INVOKE ReadPassword, ADDR passBuf, PASS_MAX, ADDR passLen
+    mov  edx, OFFSET againPrompt
+    call WriteString
+    INVOKE ReadPassword, ADDR passBuf2, PASS_MAX, ADDR passLen2
+
+    cmp  passLen, 0
+    je   EmptyPass
+    INVOKE Str_compare, ADDR passBuf, ADDR passBuf2
+    jne  NoMatch                        ; the two passwords differ
+
+    INVOKE HideFile, ADDR pathBuf, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf
+    INVOKE ShowResult, eax
+    jmp  Done
+EmptyPass:
+    mov  edx, OFFSET emptyPassMsg
+    jmp  PassError
+NoMatch:
+    mov  edx, OFFSET noMatchMsg
+PassError:
     call WriteString
     call Crlf
+    INVOKE ShowError, ERR_INPUT
+Done:
+    INVOKE WipeBytes, ADDR passBuf, PASS_MAX
+    INVOKE WipeBytes, ADDR passBuf2, PASS_MAX
     ret
 DoHide ENDP
 
-DoExtract PROC USES edx
-    mov  edx, OFFSET extractMsg
+; ------------------------------------------------------------
+; DoExtract (menu choice 2, S5.2): ask for the picture, the
+; password and the output folder, then extract.
+; ------------------------------------------------------------
+DoExtract PROC USES eax edx
+    mov  edx, OFFSET stegoPrompt
     call WriteString
-    call Crlf
+    INVOKE ReadPath, ADDR pathBuf
+    mov  edx, OFFSET passPrompt
+    call WriteString
+    INVOKE ReadPassword, ADDR passBuf, PASS_MAX, ADDR passLen
+    mov  edx, OFFSET folderPrompt
+    call WriteString
+    INVOKE ReadPath, ADDR pathBuf2
+    INVOKE ExtractFile, ADDR pathBuf, ADDR pathBuf2, ADDR passBuf
+    INVOKE ShowResult, eax
+    INVOKE WipeBytes, ADDR passBuf, PASS_MAX
     ret
 DoExtract ENDP
 

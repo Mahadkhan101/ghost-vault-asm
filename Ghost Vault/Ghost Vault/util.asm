@@ -5,7 +5,7 @@
 ;   Command line: NextArg
 ;   S1.3: LoadFile, SaveFile, FreeBuf
 ;   S1.4: ShowError (error message table)
-;   later: ReadPassword
+;   S5.2: AllocBuf, WipeBytes, ReadPassword
 ; No "END main" here: only main.asm has the program start.
 ; ============================================================
 
@@ -48,6 +48,8 @@ colonText      BYTE ": ",0
 crlfText  BYTE 0Dh,0Ah,0
 pointText BYTE ".",0
 zeroText  BYTE "0",0
+starText  BYTE "*",0
+eraseText BYTE 8," ",8,0            ; backspace, space, backspace: removes one *
 hexDigits BYTE "0123456789ABCDEF"
 hexText   BYTE 9 DUP(0)             ; 8 hex digits + zero byte
 decText   BYTE 11 DUP(0)            ; up to 10 decimal digits + zero byte
@@ -404,6 +406,86 @@ Done:
     mov  eax, ERR_OK
     ret
 FreeBuf ENDP
+
+; ------------------------------------------------------------
+; AllocBuf (S5.2): get a zeroed buffer from the heap, 1 byte bigger
+; than asked (like LoadFile), so a size of 0 still works.
+; Free it with FreeBuf.
+; Receives: bufSize
+; Returns:  EAX = buffer address, or 0 if there is not enough memory
+; ------------------------------------------------------------
+AllocBuf PROC USES ebx ecx edx, bufSize:DWORD
+    mov  ebx, bufSize
+    inc  ebx                            ; one extra byte
+    jz   NoMemory                       ; bufSize was FFFFFFFF
+    ; (Windows functions may change ECX and EDX, but never EBX)
+    INVOKE GetProcessHeap               ; EAX = heap handle
+    INVOKE HeapAlloc, eax, HEAP_ZERO_MEMORY, ebx
+    ret                                 ; EAX = address or NULL (0)
+NoMemory:
+    mov  eax, 0
+    ret
+AllocBuf ENDP
+
+; ------------------------------------------------------------
+; WipeBytes (S5.2): overwrite count bytes with zeros, so keys,
+; passwords and plaintext do not stay in memory.
+; Receives: pBuf (may be 0: then nothing happens), count
+; ------------------------------------------------------------
+WipeBytes PROC USES eax ecx edi, pBuf:PTR BYTE, count:DWORD
+    mov  edi, pBuf
+    cmp  edi, 0
+    je   Done
+    mov  ecx, count
+    mov  al, 0
+    cld
+    rep  stosb
+Done:
+    ret
+WipeBytes ENDP
+
+; ------------------------------------------------------------
+; ReadPassword (S5.2): read a password from the keyboard without
+; showing it. Irvine's ReadChar does not echo, so we print one *
+; per character ourselves. Backspace removes the last character,
+; Enter ends. At most maxLen-1 characters; a zero byte is added.
+; Receives: pBuf (maxLen bytes), maxLen, pLen = gets the length
+; Returns:  EAX = ERR_OK
+; ------------------------------------------------------------
+ReadPassword PROC USES ebx ecx edi, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD
+    mov  edi, pBuf
+    mov  ecx, 0                         ; ECX = characters so far
+KeyLoop:
+    call ReadChar                       ; AL = key (no echo)
+    cmp  al, 0Dh
+    je   Finished                       ; Enter
+    cmp  al, 8
+    je   BackSpace
+    cmp  al, ' '
+    jb   KeyLoop                        ; other control keys and AL = 0: ignore
+    mov  ebx, maxLen
+    dec  ebx                            ; keep room for the zero byte
+    cmp  ecx, ebx
+    jae  KeyLoop                        ; full: ignore more keys
+    mov  [edi + ecx], al
+    inc  ecx
+    INVOKE PrintText, ADDR starText
+    jmp  KeyLoop
+BackSpace:
+    cmp  ecx, 0
+    je   KeyLoop                        ; nothing to remove
+    dec  ecx
+    mov  BYTE PTR [edi + ecx], 0        ; forget that character
+    INVOKE PrintText, ADDR eraseText
+    jmp  KeyLoop
+Finished:
+    mov  BYTE PTR [edi + ecx], 0        ; end of text
+    mov  ebx, pLen
+    mov  [ebx], ecx
+    INVOKE PrintCrlf
+    mov  eax, ERR_OK
+    ret
+ReadPassword ENDP
 
 ; ------------------------------------------------------------
 ; GetErrorText (S1.4): find the message for an error code.
