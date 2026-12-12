@@ -13,6 +13,8 @@ HEADER_SIZE = 56            ; vault header size in bytes (stored in carriers 0..
 DEBUG EQU 1                 ; 1 = print extra debug output, 0 = final build
                             ; use it like:  IF DEBUG ... ENDIF
 
+PATH_SIZE = 260             ; bytes for one file path (Windows MAX_PATH)
+
 ; ---------- Error codes (returned in EAX, 0 = success) ----------
 ERR_OK            EQU 0     ; success
 ERR_FILE          EQU 1     ; could not open or read file
@@ -26,6 +28,13 @@ ERR_MEMORY        EQU 8     ; out of memory
 ERR_CANCELLED     EQU 9     ; cancelled by user (ESC)
 ERR_CATALOG_FULL  EQU 10    ; catalog full
 ERR_INPUT         EQU 11    ; invalid input
+ERR_LAST          EQU 11    ; highest error code (size of the message table - 1)
+
+; ---------- Windows functions missing from Irvine's SmallWin.inc ----------
+INVALID_FILE_SIZE = 0FFFFFFFFh      ; GetFileSize returns this on error
+GetFileSize PROTO, hFile:DWORD, lpFileSizeHigh:PTR DWORD    ; returns size in EAX
+DeleteFile  EQU <DeleteFileA>
+DeleteFile  PROTO, lpFileName:PTR BYTE                      ; EAX = 0 on failure
 
 ; ---------- Procedure prototypes ----------
 ; These are only declarations. The procedures are written in later steps.
@@ -36,7 +45,18 @@ LoadFile        PROTO, pPath:PTR BYTE, ppBuf:PTR DWORD, pSize:PTR DWORD
 SaveFile        PROTO, pPath:PTR BYTE, pBuf:PTR BYTE, bufSize:DWORD
 FreeBuf         PROTO, pBuf:PTR BYTE
 ReadPassword    PROTO, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD
-ShowError       PROTO, errCode:DWORD
+ShowError       PROTO, errCode:DWORD                    ; prints "Error N: message"
+GetErrorText    PROTO, errCode:DWORD                    ; returns value: address of the message
+ParseChoice     PROTO, pText:PTR BYTE, textLen:DWORD, maxChoice:DWORD ; returns value: 0..maxChoice, or -1 if invalid
+; Print helpers. They use WriteFile, so the text also appears when the
+; output is redirected to a file (Irvine's WriteString only works on a
+; real console window). All of them keep every register unchanged.
+PrintText       PROTO, pText:PTR BYTE                   ; zero-terminated text
+PrintCrlf       PROTO                                   ; new line
+PrintHex32      PROTO, value:DWORD                      ; 8 hex digits
+PrintDec32      PROTO, value:DWORD                      ; unsigned decimal
+; Command line: copy the next word (or "quoted text") into pArg.
+NextArg         PROTO, pCmd:PTR BYTE, pArg:PTR BYTE, argMax:DWORD ; returns value: pointer after the word, or 0 if none
 
 ; ----- bmp.asm -----
 ValidateBmp     PROTO, pBmp:PTR BYTE, fileSize:DWORD

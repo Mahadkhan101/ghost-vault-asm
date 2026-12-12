@@ -27,22 +27,22 @@ How to use this file (both of us):
   - Do: Set up Claude Code (section 9.1): install Git for Windows, install the Claude desktop app, sign in with the Pro account, open the Code tab, choose Local, open the repo folder, choose the model. Copy CLAUDE.md and PLAN.md into the repo root. Run the first prompts from section 9.3.
   - Done when: Claude Code answers a test question about the project, and build.bat exists
   - Commit message: Add CLAUDE.md, PLAN.md and build script
-- [ ] **S1.1**  (needs: S0.1, S0.4)
+- [x] **S1.1**  (needs: S0.1, S0.4)
   - Do: Create the Visual Studio solution with main.asm, util.asm and ghost.inc inside the repo folder. In ghost.inc put the constants (HEADER_SIZE = 56), error codes, the DEBUG flag and PROTO lines for the procedures in section 5.1. Add the menu skeleton with a jump table: choices 1 to 7 print "not built yet".
   - Done when: Builds and runs, menu works, 0 exits
   - Commit message: Add project skeleton and ghost.inc
-- [ ] **S1.2**  (needs: S1.1)
-  - Do: crc.asm: BuildCrcTable and Crc32(pBuf, len). Add selftest.asm with a first test (T5) that prints PASS or FAIL. Option 6 in the menu calls RunAllTests.
+- [x] **S1.2**  (needs: S1.1)
+  - Do: crc.asm: BuildCrcTable and CalcCrc32(pBuf, len). Add selftest.asm with a first test (T5) that prints PASS or FAIL. Option 6 in the menu calls RunAllTests.
   - Done when: T5 passes (CBF43926)
   - Commit message: Add CRC32 with self-test T5
 
 ## Day 2: Sunday 6 December: files, BMP and AES tables
 
-- [ ] **S1.3**  (needs: S1.1)
+- [x] **S1.3**  (needs: S1.1)
   - Do: util.asm: LoadFile(path) returns pointer and size using CreateFile, GetFileSize, HeapAlloc, ReadFile, CloseHandle. SaveFile(path, ptr, size). FreeBuf. Test by copying any file and comparing with the Windows command fc /b.
   - Done when: Copy is byte-identical
   - Commit message: Add file load and save helpers
-- [ ] **S1.4**  (needs: S1.1)
+- [x] **S1.4**  (needs: S1.1)
   - Do: Error message table (2D array of strings) and ShowError(code). ReadMenuChoice with validation that loops until the input is valid.
   - Done when: Bad input never crashes
   - Commit message: Add error table and input validation

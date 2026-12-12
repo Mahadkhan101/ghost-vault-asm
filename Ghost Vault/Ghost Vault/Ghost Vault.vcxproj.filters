@@ -21,6 +21,12 @@
     <MASM Include="util.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="crc.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+    <MASM Include="selftest.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc">

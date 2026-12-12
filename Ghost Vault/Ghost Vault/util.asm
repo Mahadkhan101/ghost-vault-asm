@@ -1,6 +1,7 @@
 ; ============================================================
 ; util.asm - helper procedures
-; Stub for now. Later steps add:
+;   Printing:     PrintText, PrintCrlf, PrintHex32, PrintDec32
+;   Command line: NextArg
 ;   S1.3: LoadFile, SaveFile, FreeBuf
 ;   S1.4: ShowError (error message table)
 ;   later: ReadPassword
@@ -9,8 +10,369 @@
 
 INCLUDE ghost.inc
 
+; ---------- Error message table (S1.4) ----------
+; A 2D array of characters: one row per error code, every row
+; ERR_MSG_LEN bytes long. Row n starts at errTable + n*ERR_MSG_LEN.
+ERR_MSG_LEN = 64
+
+; ERRROW macro: store the text, then fill the rest of the row
+; with zero bytes so every row is exactly ERR_MSG_LEN bytes.
+; (If a text is too long, the DUP count goes negative and the
+; assembler stops with an error, so a row can never overflow.)
+ERRROW MACRO text
+    LOCAL rowStart
+rowStart BYTE text
+    BYTE (ERR_MSG_LEN - ($ - rowStart)) DUP(0)
+ENDM
+
+.data
+errTable LABEL BYTE
+    ERRROW "OK"                                                 ; 0  ERR_OK
+    ERRROW "Could not open or read the file"                    ; 1  ERR_FILE
+    ERRROW "Not a valid BMP file"                               ; 2  ERR_NOT_BMP
+    ERRROW "Unsupported BMP (need 24-bit, uncompressed, bottom-up)" ; 3 ERR_UNSUPPORTED
+    ERRROW "Secret file is too big for this picture"            ; 4  ERR_TOO_BIG
+    ERRROW "No Ghost-Vault data found in this picture"          ; 5  ERR_NO_VAULT
+    ERRROW "Wrong password or damaged data"                     ; 6  ERR_BAD_PASSWORD
+    ERRROW "Could not write the output file"                    ; 7  ERR_WRITE
+    ERRROW "Out of memory"                                      ; 8  ERR_MEMORY
+    ERRROW "Cancelled by user (ESC)"                            ; 9  ERR_CANCELLED
+    ERRROW "Catalog is full"                                    ; 10 ERR_CATALOG_FULL
+    ERRROW "Invalid input"                                      ; 11 ERR_INPUT
+unknownErrText BYTE "Unknown error",0
+errorWord      BYTE "Error ",0
+colonText      BYTE ": ",0
+
+crlfText  BYTE 0Dh,0Ah,0
+hexDigits BYTE "0123456789ABCDEF"
+hexText   BYTE 9 DUP(0)             ; 8 hex digits + zero byte
+decText   BYTE 11 DUP(0)            ; up to 10 decimal digits + zero byte
+
 .code
 
-; (procedures come in later steps)
+; ------------------------------------------------------------
+; PrintText: write a zero-terminated text to standard output.
+; We use WriteFile (not Irvine's WriteString) so the text also
+; appears when the output is redirected, e.g. GhostVault.exe /selftest > out.txt
+; Receives: pText = address of the text
+; Returns:  nothing, all registers kept
+; ------------------------------------------------------------
+PrintText PROC USES eax ecx edx, pText:PTR BYTE
+    LOCAL textLen:DWORD, hOut:DWORD, written:DWORD
+    INVOKE Str_length, pText            ; EAX = number of characters
+    mov  textLen, eax
+    INVOKE GetStdHandle, STD_OUTPUT_HANDLE
+    mov  hOut, eax                      ; handle of standard output
+    INVOKE WriteFile, hOut, pText, textLen, ADDR written, NULL
+    ret
+PrintText ENDP
+
+; ------------------------------------------------------------
+; PrintCrlf: go to a new line (carriage return + line feed).
+; ------------------------------------------------------------
+PrintCrlf PROC
+    INVOKE PrintText, ADDR crlfText
+    ret
+PrintCrlf ENDP
+
+; ------------------------------------------------------------
+; PrintHex32: print a 32-bit value as 8 hex digits, e.g. CBF43926
+; Receives: value
+; ------------------------------------------------------------
+PrintHex32 PROC USES eax ebx ecx edi, value:DWORD
+    mov  eax, value
+    mov  edi, OFFSET hexText
+    mov  ecx, 8                         ; 8 digits of 4 bits each
+HexLoop:
+    rol  eax, 4                         ; move the top 4 bits to the bottom
+    mov  ebx, eax
+    and  ebx, 0Fh                       ; EBX = one digit 0..15
+    mov  bl, hexDigits[ebx]             ; turn it into '0'..'F'
+    mov  [edi], bl
+    inc  edi
+    loop HexLoop
+    mov  BYTE PTR [edi], 0              ; end of text
+    INVOKE PrintText, ADDR hexText
+    ret
+PrintHex32 ENDP
+
+; ------------------------------------------------------------
+; PrintDec32: print an unsigned 32-bit value in decimal.
+; Divides by 10 again and again; each remainder is one digit,
+; filled in from the right end of decText.
+; Receives: value
+; ------------------------------------------------------------
+PrintDec32 PROC USES eax ebx edx edi, value:DWORD
+    mov  eax, value
+    mov  edi, OFFSET decText + 10       ; last byte of the buffer
+    mov  BYTE PTR [edi], 0              ; end of text
+    mov  ebx, 10
+DecLoop:
+    mov  edx, 0                         ; clear EDX before DIV
+    div  ebx                            ; EAX = EAX / 10, EDX = remainder
+    add  dl, '0'                        ; remainder 0..9 -> '0'..'9'
+    dec  edi
+    mov  [edi], dl
+    cmp  eax, 0
+    jne  DecLoop                        ; more digits left
+    INVOKE PrintText, edi               ; EDI = first digit
+    ret
+PrintDec32 ENDP
+
+; ------------------------------------------------------------
+; NextArg: read one word from the command line.
+; Skips spaces and tabs, then copies the word into pArg.
+; A word in double quotes may contain spaces: "C:\My Pics\a.bmp"
+; (the quotes are not copied). Copies at most argMax-1 characters.
+; Receives: pCmd   = where to start reading
+;           pArg   = buffer for the word
+;           argMax = size of that buffer in bytes
+; Returns:  EAX = address just after the word,
+;           or 0 if there is no word left (pArg is then empty)
+; ------------------------------------------------------------
+NextArg PROC USES ecx esi edi, pCmd:PTR BYTE, pArg:PTR BYTE, argMax:DWORD
+    mov  esi, pCmd                      ; ESI = reading position
+    mov  edi, pArg                      ; EDI = writing position
+    mov  ecx, argMax
+    dec  ecx                            ; ECX = room left (keep 1 byte for the zero)
+
+SkipSpaces:
+    mov  al, [esi]
+    cmp  al, ' '
+    je   SkipOne
+    cmp  al, 9                          ; tab
+    jne  SpacesDone
+SkipOne:
+    inc  esi
+    jmp  SkipSpaces
+
+SpacesDone:
+    cmp  al, 0
+    je   NoWord                         ; end of the command line
+    cmp  al, '"'
+    je   QuotedWord
+
+PlainWord:                              ; copy until space, tab or end
+    mov  al, [esi]
+    cmp  al, 0
+    je   WordDone
+    cmp  al, ' '
+    je   WordDone
+    cmp  al, 9
+    je   WordDone
+    jecxz PlainSkip                     ; buffer full: read on but do not store
+    mov  [edi], al
+    inc  edi
+    dec  ecx
+PlainSkip:
+    inc  esi
+    jmp  PlainWord
+
+QuotedWord:                             ; copy until the closing quote or end
+    inc  esi                            ; skip the opening quote
+QuotedLoop:
+    mov  al, [esi]
+    cmp  al, 0
+    je   WordDone
+    cmp  al, '"'
+    je   QuoteEnd
+    jecxz QuotedSkip
+    mov  [edi], al
+    inc  edi
+    dec  ecx
+QuotedSkip:
+    inc  esi
+    jmp  QuotedLoop
+QuoteEnd:
+    inc  esi                            ; skip the closing quote
+
+WordDone:
+    mov  BYTE PTR [edi], 0              ; end the copied word
+    mov  eax, esi                       ; where the next word starts
+    ret
+
+NoWord:
+    mov  BYTE PTR [edi], 0              ; empty word
+    mov  eax, 0
+    ret
+NextArg ENDP
+
+; ------------------------------------------------------------
+; LoadFile (S1.3): read a whole file into a new heap buffer.
+; Steps: CreateFile (open) -> GetFileSize -> HeapAlloc -> ReadFile -> CloseHandle
+; The buffer is 1 byte bigger than the file (and zeroed), so an
+; empty file still gets a valid buffer. Free it with FreeBuf.
+; Receives: pPath  = file name
+;           ppBuf  = address of a DWORD that gets the buffer address
+;           pSize  = address of a DWORD that gets the file size
+; Returns:  EAX = ERR_OK, ERR_FILE or ERR_MEMORY
+;           (on error *ppBuf = 0 and *pSize = 0)
+; ------------------------------------------------------------
+LoadFile PROC USES ebx, pPath:PTR BYTE, ppBuf:PTR DWORD, pSize:PTR DWORD
+    LOCAL hFile:DWORD, fileLen:DWORD, pData:DWORD, bytesRead:DWORD
+
+    mov  ebx, ppBuf                     ; start with "nothing loaded"
+    mov  DWORD PTR [ebx], 0
+    mov  ebx, pSize
+    mov  DWORD PTR [ebx], 0
+
+    INVOKE CreateFile, pPath, GENERIC_READ, FILE_SHARE_READ, NULL,
+           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0
+    cmp  eax, INVALID_HANDLE_VALUE
+    je   OpenFailed                     ; file missing or no permission
+    mov  hFile, eax
+
+    INVOKE GetFileSize, hFile, NULL     ; EAX = size in bytes
+    cmp  eax, INVALID_FILE_SIZE
+    je   ReadFailed
+    mov  fileLen, eax
+
+    INVOKE GetProcessHeap               ; EAX = heap handle
+    mov  ebx, fileLen
+    inc  ebx                            ; one extra byte
+    INVOKE HeapAlloc, eax, HEAP_ZERO_MEMORY, ebx
+    cmp  eax, NULL
+    je   NoMemory
+    mov  pData, eax
+
+    INVOKE ReadFile, hFile, pData, fileLen, ADDR bytesRead, NULL
+    cmp  eax, 0
+    je   ReadFailedFree                 ; ReadFile returned FALSE
+    mov  eax, bytesRead
+    cmp  eax, fileLen
+    jne  ReadFailedFree                 ; did not get the whole file
+
+    INVOKE CloseHandle, hFile
+    mov  ebx, ppBuf                     ; give the results to the caller
+    mov  eax, pData
+    mov  [ebx], eax
+    mov  ebx, pSize
+    mov  eax, fileLen
+    mov  [ebx], eax
+    mov  eax, ERR_OK
+    ret
+
+ReadFailedFree:
+    INVOKE FreeBuf, pData
+ReadFailed:
+    INVOKE CloseHandle, hFile
+OpenFailed:
+    mov  eax, ERR_FILE
+    ret
+NoMemory:
+    INVOKE CloseHandle, hFile
+    mov  eax, ERR_MEMORY
+    ret
+LoadFile ENDP
+
+; ------------------------------------------------------------
+; SaveFile (S1.3): write bufSize bytes from pBuf to a file.
+; The file is created new (an old file with that name is replaced).
+; If writing fails, the half-written file is deleted.
+; Receives: pPath, pBuf, bufSize (may be 0 for an empty file)
+; Returns:  EAX = ERR_OK or ERR_WRITE
+; ------------------------------------------------------------
+SaveFile PROC, pPath:PTR BYTE, pBuf:PTR BYTE, bufSize:DWORD
+    LOCAL hFile:DWORD, written:DWORD
+
+    INVOKE CreateFile, pPath, GENERIC_WRITE, 0, NULL,
+           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0
+    cmp  eax, INVALID_HANDLE_VALUE
+    je   OpenFailed                     ; bad folder, read-only, in use...
+    mov  hFile, eax
+
+    INVOKE WriteFile, hFile, pBuf, bufSize, ADDR written, NULL
+    cmp  eax, 0
+    je   WriteFailed                    ; WriteFile returned FALSE
+    mov  eax, written
+    cmp  eax, bufSize
+    jne  WriteFailed                    ; disk full: not everything written
+
+    INVOKE CloseHandle, hFile
+    mov  eax, ERR_OK
+    ret
+
+WriteFailed:
+    INVOKE CloseHandle, hFile
+    INVOKE DeleteFile, pPath            ; do not leave a broken file behind
+OpenFailed:
+    mov  eax, ERR_WRITE
+    ret
+SaveFile ENDP
+
+; ------------------------------------------------------------
+; FreeBuf (S1.3): give a buffer from LoadFile back to the heap.
+; Does nothing if pBuf is 0.
+; Receives: pBuf
+; Returns:  EAX = ERR_OK
+; ------------------------------------------------------------
+FreeBuf PROC, pBuf:PTR BYTE
+    cmp  pBuf, NULL
+    je   Done
+    INVOKE GetProcessHeap               ; EAX = heap handle
+    INVOKE HeapFree, eax, 0, pBuf
+Done:
+    mov  eax, ERR_OK
+    ret
+FreeBuf ENDP
+
+; ------------------------------------------------------------
+; GetErrorText (S1.4): find the message for an error code.
+;   address = errTable + errCode * ERR_MSG_LEN
+; Codes above ERR_LAST give "Unknown error".
+; Receives: errCode
+; Returns:  EAX = address of the zero-terminated message
+; ------------------------------------------------------------
+GetErrorText PROC, errCode:DWORD
+    mov  eax, errCode
+    cmp  eax, ERR_LAST
+    ja   Unknown                        ; unsigned: also catches "negative" codes
+    imul eax, eax, ERR_MSG_LEN          ; row number * row length
+    add  eax, OFFSET errTable           ; + start of the table
+    ret
+Unknown:
+    mov  eax, OFFSET unknownErrText
+    ret
+GetErrorText ENDP
+
+; ------------------------------------------------------------
+; ShowError (S1.4): print "Error N: message" on its own line.
+; Receives: errCode
+; Returns:  EAX = ERR_OK
+; ------------------------------------------------------------
+ShowError PROC, errCode:DWORD
+    INVOKE PrintText, ADDR errorWord    ; "Error "
+    INVOKE PrintDec32, errCode          ; "N"
+    INVOKE PrintText, ADDR colonText    ; ": "
+    INVOKE GetErrorText, errCode        ; EAX = message
+    INVOKE PrintText, eax
+    INVOKE PrintCrlf
+    mov  eax, ERR_OK
+    ret
+ShowError ENDP
+
+; ------------------------------------------------------------
+; ParseChoice (S1.4): check a typed menu choice.
+; Valid only if the text is exactly ONE digit from '0' to the
+; digit maxChoice (so maxChoice must be 0..9).
+; Receives: pText = typed text, textLen = number of characters,
+;           maxChoice = highest allowed choice
+; Returns:  EAX = the choice 0..maxChoice, or -1 if not valid
+; ------------------------------------------------------------
+ParseChoice PROC USES esi, pText:PTR BYTE, textLen:DWORD, maxChoice:DWORD
+    cmp  textLen, 1
+    jne  Invalid                        ; empty, or more than one character
+    mov  esi, pText
+    movzx eax, BYTE PTR [esi]           ; EAX = the character
+    cmp  eax, '0'
+    jb   Invalid                        ; below '0'
+    sub  eax, '0'                       ; '0'..'9' -> 0..9 (others become > 9)
+    cmp  eax, maxChoice
+    ja   Invalid                        ; above the highest choice
+    ret                                 ; EAX = valid choice
+Invalid:
+    mov  eax, -1
+    ret
+ParseChoice ENDP
 
 END

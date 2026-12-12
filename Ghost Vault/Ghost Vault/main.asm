@@ -3,11 +3,21 @@
 ; Shows the menu, reads a checked choice and uses a jump table
 ; to call the procedure for that choice.
 ; This is the ONLY file with "END main".
+;
+; Command line options (no key press needed, for testing):
+;   GhostVault.exe /selftest   run all self-tests, exit code 0 = all pass, 1 = a test failed
+;   GhostVault.exe /copy <source> <dest>
+;                              copy a file with LoadFile + SaveFile (S1.3 test),
+;                              exit code 0 = OK, otherwise the error code
 ; ============================================================
 
 INCLUDE ghost.inc
 
+; Procedures used only inside main.asm (written further down)
+CopyOneFile PROTO, pSrc:PTR BYTE, pDst:PTR BYTE
+
 INPUT_SIZE = 64             ; max characters read for one menu choice
+MENU_MAX   = 7              ; highest menu choice
 
 .data
 titleMsg  BYTE "===== Ghost-Vault =====",0
@@ -20,7 +30,7 @@ menuText  BYTE "1. Hide a file in a picture",0Dh,0Ah
           BYTE "7. Help",0Dh,0Ah
           BYTE "0. Exit",0Dh,0Ah,0
 promptMsg BYTE "Your choice: ",0
-badMsg    BYTE "Invalid choice, enter 0 to 7.",0
+badMsg    BYTE "Please enter a number from 0 to 7.",0
 byeMsg    BYTE "Goodbye.",0
 
 hideMsg     BYTE "Hide: not built yet",0
@@ -28,10 +38,26 @@ extractMsg  BYTE "Extract: not built yet",0
 infoMsg     BYTE "Picture info: not built yet",0
 compareMsg  BYTE "Compare pictures: not built yet",0
 catalogMsg  BYTE "Catalog: not built yet",0
-selfTestMsg BYTE "Self-tests: not built yet",0
 helpMsg     BYTE "Help: not built yet",0
 
 inputBuf  BYTE INPUT_SIZE+1 DUP(0)    ; text typed by the user (+1 for the zero byte)
+
+; Command line
+argBuf      BYTE PATH_SIZE DUP(0)     ; one word from the command line
+cmdPos      DWORD 0                   ; where the rest of the command line starts
+selfTestOpt BYTE "/selftest",0
+copyOpt     BYTE "/copy",0
+srcPath     BYTE PATH_SIZE DUP(0)     ; /copy source file
+dstPath     BYTE PATH_SIZE DUP(0)     ; /copy destination file
+usageMsg    BYTE "Usage: GhostVault.exe                      (menu)",0Dh,0Ah
+            BYTE "       GhostVault.exe /selftest            (run all self-tests)",0Dh,0Ah
+            BYTE "       GhostVault.exe /copy <source> <dest> (copy a file)",0Dh,0Ah
+            BYTE "Put a path in double quotes if it has spaces.",0Dh,0Ah,0
+
+; Messages for /copy
+copiedMsg1  BYTE "Copied ",0
+copiedMsg2  BYTE " bytes.",0
+copyFailMsg BYTE "Copy failed.",0
 
 ; Jump table: the address of the procedure for choices 1 to 7.
 ; Entry 0 is choice 1, entry 1 is choice 2, ... (each entry is 4 bytes)
@@ -39,9 +65,45 @@ menuTable DWORD DoHide, DoExtract, DoInfo, DoCompare, DoCatalog, DoSelfTest, DoH
 
 .code
 ; ------------------------------------------------------------
-; main: show the menu again and again until the user picks 0.
+; main: first check the command line for an option.
+; With no option, show the menu again and again until the user picks 0.
 ; ------------------------------------------------------------
 main PROC
+    INVOKE GetCommandLine                       ; EAX = whole command line
+    INVOKE NextArg, eax, ADDR argBuf, PATH_SIZE ; skip the program name
+    cmp  eax, 0
+    je   MenuLoop
+    INVOKE NextArg, eax, ADDR argBuf, PATH_SIZE ; first option, if any
+    cmp  eax, 0
+    je   MenuLoop                               ; no option: normal menu
+    mov  cmdPos, eax                            ; remember where we are
+
+    INVOKE Str_compare, ADDR argBuf, ADDR selfTestOpt
+    je   SelfTestMode
+    INVOKE Str_compare, ADDR argBuf, ADDR copyOpt
+    je   CopyMode
+ShowUsage:                                      ; unknown option or missing path
+    INVOKE PrintText, ADDR usageMsg
+    INVOKE ExitProcess, 1
+
+CopyMode:
+    INVOKE NextArg, cmdPos, ADDR srcPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage                              ; no source given
+    INVOKE NextArg, eax, ADDR dstPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage                              ; no destination given
+    INVOKE CopyOneFile, ADDR srcPath, ADDR dstPath
+    INVOKE ExitProcess, eax                     ; exit code = error code (0 = OK)
+
+SelfTestMode:
+    INVOKE RunAllTests                          ; EAX = number of failed tests
+    cmp  eax, 0
+    jne  TestsFailed
+    INVOKE ExitProcess, 0                       ; exit code 0 = all passed
+TestsFailed:
+    INVOKE ExitProcess, 1                       ; exit code 1 = a test failed
+
 MenuLoop:
     call Crlf
     mov  edx, OFFSET titleMsg
@@ -66,6 +128,40 @@ ExitProgram:
 main ENDP
 
 ; ------------------------------------------------------------
+; CopyOneFile: copy a file using LoadFile and SaveFile, then
+; print the result. Used by "/copy" to test S1.3.
+; Receives: pSrc, pDst = file names
+; Returns:  EAX = ERR_OK or the error code
+; ------------------------------------------------------------
+CopyOneFile PROC USES ebx, pSrc:PTR BYTE, pDst:PTR BYTE
+    LOCAL pData:DWORD, dataSize:DWORD
+    INVOKE LoadFile, pSrc, ADDR pData, ADDR dataSize
+    cmp  eax, ERR_OK
+    jne  CopyFailed
+    INVOKE SaveFile, pDst, pData, dataSize
+    mov  ebx, eax                       ; keep the result while we free
+    INVOKE FreeBuf, pData
+    mov  eax, ebx
+    cmp  eax, ERR_OK
+    jne  CopyFailed
+
+    INVOKE PrintText, ADDR copiedMsg1   ; "Copied N bytes."
+    INVOKE PrintDec32, dataSize
+    INVOKE PrintText, ADDR copiedMsg2
+    INVOKE PrintCrlf
+    mov  eax, ERR_OK
+    ret
+
+CopyFailed:
+    mov  ebx, eax                       ; keep the error code
+    INVOKE PrintText, ADDR copyFailMsg  ; "Copy failed."
+    INVOKE PrintCrlf
+    INVOKE ShowError, ebx               ; "Error N: message"
+    mov  eax, ebx                       ; return the error code
+    ret
+CopyOneFile ENDP
+
+; ------------------------------------------------------------
 ; ReadMenuChoice: ask until the user types exactly one
 ; character from '0' to '7'.
 ; Returns: EAX = the choice as a number 0..7
@@ -77,19 +173,15 @@ AskAgain:
     mov  edx, OFFSET inputBuf   ; ReadString: EDX = buffer
     mov  ecx, INPUT_SIZE        ;             ECX = max characters
     call ReadString             ; EAX = number of characters typed
-    cmp  eax, 1
-    jne  BadInput               ; empty or more than one character
 
-    movzx eax, inputBuf         ; EAX = the one character typed
-    cmp  al, '0'
-    jb   BadInput               ; below '0'
-    cmp  al, '7'
-    ja   BadInput               ; above '7'
-    sub  eax, '0'               ; turn the character '0'..'7' into 0..7
-    ret
+    INVOKE ParseChoice, ADDR inputBuf, eax, MENU_MAX
+    cmp  eax, -1
+    je   BadInput               ; not one digit from 0 to 7
+    ret                         ; EAX = valid choice 0..7
 
 BadInput:
-    mov  edx, OFFSET badMsg
+    INVOKE ShowError, ERR_INPUT ; "Error 11: Invalid input"
+    mov  edx, OFFSET badMsg     ; "Please enter a number from 0 to 7."
     call WriteString
     call Crlf
     jmp  AskAgain
@@ -135,10 +227,8 @@ DoCatalog PROC USES edx
     ret
 DoCatalog ENDP
 
-DoSelfTest PROC USES edx
-    mov  edx, OFFSET selfTestMsg
-    call WriteString
-    call Crlf
+DoSelfTest PROC USES eax
+    INVOKE RunAllTests                  ; prints PASS/FAIL lines and a summary
     ret
 DoSelfTest ENDP
 
