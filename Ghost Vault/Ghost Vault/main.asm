@@ -31,6 +31,8 @@ ReadPath    PROTO, pBuf:PTR BYTE
 ShowResult  PROTO, errCode:DWORD
 CatalogHide PROTO
 
+EXTERN progressOn:DWORD     ; PUBLIC in report.asm: 1 = progress bar and ESC (S8.1)
+
 INPUT_SIZE = 64             ; max characters read for one menu choice
 MENU_MAX   = 7              ; highest menu choice
 
@@ -370,6 +372,8 @@ ShowResult ENDP
 ; DoHide (menu choice 1, S5.2): ask for the secret file, the cover
 ; picture, the output picture and the password (twice), then hide.
 ; The password buffers are wiped at the end.
+; S8.1: progressOn = 1 during HideFile: progress bar, ESC = cancel
+; (error 9), and the time taken.
 ; S7.3: after a successful hide, CatalogHide adds a catalog entry.
 ; ------------------------------------------------------------
 DoHide PROC USES eax ebx edx
@@ -395,7 +399,9 @@ DoHide PROC USES eax ebx edx
     INVOKE Str_compare, ADDR passBuf, ADDR passBuf2
     jne  NoMatch                        ; the two passwords differ
 
+    mov  progressOn, 1                  ; S8.1: bar, ESC and time (menu only)
     INVOKE HideFile, ADDR pathBuf, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf, ADDR hideLen, ADDR hideCrc
+    mov  progressOn, 0
     mov  ebx, eax
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX    ; not needed any more
     INVOKE WipeBytes, ADDR passBuf2, PASS_MAX
@@ -485,6 +491,7 @@ CatalogHide ENDP
 ; ------------------------------------------------------------
 ; DoExtract (menu choice 2, S5.2): ask for the picture, the
 ; password and the output folder, then extract.
+; S8.1: progress bar, ESC = cancel and time taken, as in DoHide.
 ; ------------------------------------------------------------
 DoExtract PROC USES eax edx
     mov  edx, OFFSET stegoPrompt
@@ -496,7 +503,9 @@ DoExtract PROC USES eax edx
     mov  edx, OFFSET folderPrompt
     call WriteString
     INVOKE ReadPath, ADDR pathBuf2
+    mov  progressOn, 1                  ; S8.1: bar, ESC and time (menu only)
     INVOKE ExtractFile, ADDR pathBuf, ADDR pathBuf2, ADDR passBuf
+    mov  progressOn, 0
     INVOKE ShowResult, eax
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX
     ret

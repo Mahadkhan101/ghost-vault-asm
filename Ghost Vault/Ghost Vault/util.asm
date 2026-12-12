@@ -448,22 +448,47 @@ Done:
 WipeBytes ENDP
 
 ; ------------------------------------------------------------
-; ReadPassword (S5.2): read a password from the keyboard without
-; showing it. Irvine's ReadChar does not echo, so we print one *
-; per character ourselves. Backspace removes the last character,
-; Enter ends. At most maxLen-1 characters; a zero byte is added.
+; ReadPassword (S5.2, rewritten in S8.1): read a password from the
+; keyboard without showing it. We print one * per character.
+; Backspace removes the last character, Enter ends.
+; At most maxLen-1 characters; a zero byte is added.
+;
+; Why not Irvine's ReadChar: ReadChar calls ReadKey, and ReadKey
+; empties the whole console input buffer (ReadKeyFlush) after EVERY
+; key it reads. A key typed in the short time before the next read
+; was thrown away, so fast typing lost letters. We tested a
+; FlushConsoleInputBuffer before reading: it does not help (8 fast
+; keys gave only the first one), because the flush inside ReadKey
+; still happens after each key.
+; Now we read the console's own key events with ReadConsoleInput.
+; Windows keeps every event in a queue until we read it, and we
+; never empty that queue, so no key is lost. Every key press gives
+; a key-down and a key-up event; we use key-down events only.
 ; Receives: pBuf (maxLen bytes), maxLen, pLen = gets the length
 ; Returns:  EAX = ERR_OK
 ; ------------------------------------------------------------
-ReadPassword PROC USES ebx ecx edi, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD
+ReadPassword PROC USES ebx ecx edx edi, pBuf:PTR BYTE, maxLen:DWORD, pLen:PTR DWORD
+    LOCAL hIn:DWORD, eventsRead:DWORD, keyEvent:INPUT_RECORD
+    INVOKE GetStdHandle, STD_INPUT_HANDLE
+    mov  hIn, eax                       ; handle of the keyboard (console input)
     mov  edi, pBuf
     mov  ecx, 0                         ; ECX = characters so far
 KeyLoop:
-    call ReadChar                       ; AL = key (no echo)
-    cmp  al, 0Dh
+    push ecx                            ; Windows functions may change ECX
+    INVOKE ReadConsoleInput, hIn, ADDR keyEvent, 1, ADDR eventsRead ; waits for 1 event
+    pop  ecx
+    cmp  eax, 0
+    je   Finished                       ; no console (input redirected): stop
+    cmp  keyEvent.EventType, KEY_EVENT
+    jne  KeyLoop                        ; mouse, focus, resize event: ignore
+    cmp  keyEvent.Event.bKeyDown, 0
+    je   KeyLoop                        ; key released (key-up): ignore
+    mov  dx, keyEvent.Event.wVirtualKeyCode
+    cmp  dx, VK_RETURN
     je   Finished                       ; Enter
-    cmp  al, 8
+    cmp  dx, VK_BACK
     je   BackSpace
+    mov  al, keyEvent.Event.uChar.AsciiChar ; the typed character (0 for Shift, F1, ...)
     cmp  al, ' '
     jb   KeyLoop                        ; other control keys and AL = 0: ignore
     mov  ebx, maxLen

@@ -122,6 +122,37 @@ GetFullPathName EQU <GetFullPathNameA>
 GetFullPathName PROTO, lpFileName:PTR BYTE, nBufferLength:DWORD, lpBuffer:PTR BYTE, lpFilePart:PTR DWORD
 lstrcmpi    EQU <lstrcmpiA>
 lstrcmpi    PROTO, lpString1:PTR BYTE, lpString2:PTR BYTE    ; 0 = equal, ignoring case
+GetAsyncKeyState PROTO, vKey:DWORD          ; user32: AX bit 15 = key is down now,
+                                            ;         bit 0 = pressed since the last call
+
+; ---------- Progress bar (S8.1) ----------
+BAR_WIDTH         = 20      ; characters between [ and ]
+PROGRESS_PAUSE_MS = 10      ; tiny Sleep after each new percent, so the bar is
+                            ; visible on small files (at most 101 x 10 ms = 1 s)
+
+; ---------- Macros (S8.2) ----------
+; PRINT "text": print a fixed text. The macro puts the text (with a
+; zero byte) in the data segment under a new unique label, switches
+; back to the code segment and calls PrintText with its address.
+; Example:  PRINT "Saved:     "
+;   expands to:   .data
+;                 ??0001 BYTE "Saved:     ",0
+;                 .code
+;                 INVOKE PrintText, ADDR ??0001
+; All registers are kept (PrintText keeps them).
+PRINT MACRO text
+    LOCAL textLabel             ;; MASM makes a new name (??0001, ...) each time
+.data
+textLabel BYTE text, 0
+.code
+    INVOKE PrintText, ADDR textLabel
+ENDM
+
+; PRINTLN "text": PRINT, then go to a new line.
+PRINTLN MACRO text
+    PRINT text
+    INVOKE PrintCrlf
+ENDM
 
 ; ---------- Procedure prototypes ----------
 ; These are only declarations. The procedures are written in later steps.
@@ -190,8 +221,14 @@ ExtractFile     PROTO, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
 CountChanged    PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE   ; returns value: changed byte count
 ComputeMse      PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE, pMse:PTR REAL8
 ComputePsnr     PROTO, pMse:PTR REAL8, pPsnr:PTR REAL8   ; returns value: 1 if MSE = 0 (identical), else 0
-DrawProgress    PROTO, doneCount:DWORD, totalCount:DWORD
 ShowCompare     PROTO, pPathA:PTR BYTE, pPathB:PTR BYTE ; menu 4: print changed, MSE, PSNR
+; Progress bar and ESC cancel (S8.1). Everything is silent unless the
+; PUBLIC flag progressOn = 1 (only the menu sets it), so /selftest,
+; /hide and /extract never draw or wait.
+ProgressStart   PROTO                                   ; remember the start time
+ProgressStep    PROTO, doneCount:DWORD, totalCount:DWORD ; returns ERR_OK or ERR_CANCELLED
+ProgressEnd     PROTO, result:DWORD                     ; new line, time taken
+DrawProgress    PROTO, percent:DWORD                    ; [#####---------------] 25%
 
 ; ----- crc.asm -----
 BuildCrcTable   PROTO

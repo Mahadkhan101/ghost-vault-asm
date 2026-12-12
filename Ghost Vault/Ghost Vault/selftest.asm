@@ -4,6 +4,8 @@
 ;                and a summary. Menu choice 6 and the command
 ;                line option /selftest both call it.
 ; Tests never wait for a key press.
+; S8.2: CHECK macro (result in EAX = expected code), PRINT/PRINTLN
+;       macros from ghost.inc, IF DEBUG / ELSE / ENDIF debug output.
 ; ============================================================
 
 INCLUDE ghost.inc
@@ -12,16 +14,11 @@ INCLUDE ghost.inc
 passCount  DWORD 0                  ; tests passed in this run
 failCount  DWORD 0                  ; tests failed in this run
 
-titleText  BYTE "===== Ghost-Vault self-tests =====",0
 passText   BYTE ": PASS",0
 failText   BYTE ": FAIL",0
 expectText BYTE "      expected ",0
 gotText    BYTE ", got ",0
 gotText2   BYTE "      got      ",0
-sumText1   BYTE "Passed: ",0
-sumText2   BYTE "   Failed: ",0
-allOkText  BYTE "ALL TESTS PASSED",0
-someBadText BYTE "SOME TESTS FAILED",0
 
 ; ----- S1.2: CRC32 -----
 crcInput   BYTE "123456789"             ; no zero byte: we pass the length
@@ -333,6 +330,18 @@ t10PlainName BYTE "    ExtractFile on the plain cover gives error 5",0
 t10RightName BYTE "    ExtractFile with the right password returns OK",0
 t10BackName  BYTE "    the extracted file equals the original",0
 
+; ----- S8.1: ESC cancel (T15) -----
+EXTERN testCancelAt:DWORD                     ; PUBLIC in report.asm
+t15Cover     BYTE "gv_t15_cover.bmp",0
+t15Secret    BYTE "gv_t15_secret.txt",0
+t15Out       BYTE "gv_t15_out.bmp",0
+t15SetupName BYTE "    T15 setup: HideFile without a cancel returns OK",0
+t15ExtName   BYTE "T15 ExtractFile cancelled after 1 byte gives error 9",0
+t15ExtNone   BYTE "T15 ... and no extracted file remains",0
+t15HideName  BYTE "T15 HideFile cancelled after 1 byte gives error 9",0
+t15HideNone  BYTE "T15 ... and no output picture remains",0
+t15AgainName BYTE "    T15 flag cleared: HideFile works again",0
+
 ; ----- S6.1: LCG and scatter walker (T6) -----
 walkT        WALKER <>
 lcgState     DWORD 0
@@ -447,6 +456,19 @@ recFullName  BYTE "    CatRecordHide with 32 entries gives error 10",0
 .code
 
 ; ------------------------------------------------------------
+; CHECK macro (S8.2): the result in EAX must equal "expected"
+; (usually an error code). Prints "<name>: PASS" or "<name>: FAIL"
+; and, on FAIL, both values in hex. Example:
+;   INVOKE HideFile, ...
+;   CHECK t15HideName, ERR_CANCELLED
+; expands to:
+;   INVOKE CheckEqual32, ADDR t15HideName, eax, ERR_CANCELLED
+; ------------------------------------------------------------
+CHECK MACRO testName, expected
+    INVOKE CheckEqual32, ADDR testName, eax, expected
+ENDM
+
+; ------------------------------------------------------------
 ; ReportResult: print "<name>: PASS" or "<name>: FAIL" and count it.
 ; Receives: pName = test name, passed = 1 if passed, 0 if failed
 ; ------------------------------------------------------------
@@ -519,13 +541,13 @@ CheckBytes ENDP
 ; ------------------------------------------------------------
 TestCrc PROC
     INVOKE CalcCrc32, ADDR crcInput, LENGTHOF crcInput
-    INVOKE CheckEqual32, ADDR t5Name, eax, 0CBF43926h
+    CHECK t5Name, 0CBF43926h
 
     INVOKE CalcCrc32, ADDR crcA, LENGTHOF crcA
-    INVOKE CheckEqual32, ADDR crcAName, eax, 0E8B7BE43h
+    CHECK crcAName, 0E8B7BE43h
 
     INVOKE CalcCrc32, ADDR crcInput, 0
-    INVOKE CheckEqual32, ADDR crcEmptyName, eax, 0
+    CHECK crcEmptyName, 0
     ret
 TestCrc ENDP
 
@@ -545,9 +567,9 @@ FillLoop:
 
     ; save and load back
     INVOKE SaveFile, ADDR tmpFileName, ADDR testData, 256
-    INVOKE CheckEqual32, ADDR saveName, eax, ERR_OK
+    CHECK saveName, ERR_OK
     INVOKE LoadFile, ADDR tmpFileName, ADDR loadedPtr, ADDR loadedSize
-    INVOKE CheckEqual32, ADDR loadName, eax, ERR_OK
+    CHECK loadName, ERR_OK
     INVOKE CheckEqual32, ADDR sizeName, loadedSize, 256
 
     ; compare the bytes (only if the size is right)
@@ -582,7 +604,7 @@ EmptyDone:
 
     ; a file that does not exist
     INVOKE LoadFile, ADDR missingName, ADDR loadedPtr, ADDR loadedSize
-    INVOKE CheckEqual32, ADDR missingTest, eax, ERR_FILE
+    CHECK missingTest, ERR_FILE
     ret
 TestFiles ENDP
 
@@ -654,25 +676,25 @@ ZeroFlagToEcx ENDP
 ; ------------------------------------------------------------
 TestChoice PROC
     INVOKE ParseChoice, ADDR in0, 1, 7
-    INVOKE CheckEqual32, ADDR pc0Name, eax, 0
+    CHECK pc0Name, 0
     INVOKE ParseChoice, ADDR in7, 1, 7
-    INVOKE CheckEqual32, ADDR pc7Name, eax, 7
+    CHECK pc7Name, 7
     INVOKE ParseChoice, ADDR in8, 1, 7
-    INVOKE CheckEqual32, ADDR pc8Name, eax, -1
+    CHECK pc8Name, -1
     INVOKE ParseChoice, ADDR inA, 1, 7
-    INVOKE CheckEqual32, ADDR pcAName, eax, -1
+    CHECK pcAName, -1
     INVOKE ParseChoice, ADDR in12, 2, 7
-    INVOKE CheckEqual32, ADDR pc12Name, eax, -1
+    CHECK pc12Name, -1
     INVOKE ParseChoice, ADDR in0, 0, 7          ; length 0 = just Enter
-    INVOKE CheckEqual32, ADDR pcEmptyName, eax, -1
+    CHECK pcEmptyName, -1
     INVOKE ParseChoice, ADDR inSp1, 2, 7
-    INVOKE CheckEqual32, ADDR pcSp1Name, eax, -1
+    CHECK pcSp1Name, -1
     INVOKE ParseChoice, ADDR inMinus, 2, 7
-    INVOKE CheckEqual32, ADDR pcMinusName, eax, -1
+    CHECK pcMinusName, -1
     INVOKE ParseChoice, ADDR inSlash, 1, 7
-    INVOKE CheckEqual32, ADDR pcSlashName, eax, -1
+    CHECK pcSlashName, -1
     INVOKE ParseChoice, ADDR inColon, 1, 7
-    INVOKE CheckEqual32, ADDR pcColonName, eax, -1
+    CHECK pcColonName, -1
     ret
 TestChoice ENDP
 
@@ -747,81 +769,81 @@ TestBmpRules PROC USES edi
     ; ---- good pictures: widths 1, 5, 7, 8, height 3 ----
     INVOKE MakeTestBmp, 1, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7w1Name, eax, ERR_OK
+    CHECK t7w1Name, ERR_OK
     INVOKE MakeTestBmp, 5, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7w5Name, eax, ERR_OK
+    CHECK t7w5Name, ERR_OK
     INVOKE GetCarrierCount, ADDR testBmp
-    INVOKE CheckEqual32, ADDR carr5Name, eax, 45
+    CHECK carr5Name, 45
     INVOKE MakeTestBmp, 7, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7w7Name, eax, ERR_OK
+    CHECK t7w7Name, ERR_OK
     INVOKE MakeTestBmp, 8, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7w8Name, eax, ERR_OK
+    CHECK t7w8Name, ERR_OK
     INVOKE GetCarrierCount, ADDR testBmp
-    INVOKE CheckEqual32, ADDR carr8Name, eax, 72
+    CHECK carr8Name, 72
 
     ; ---- not a BMP: error 2 ----
     INVOKE MakeTestBmp, 5, 3, 24, 0
     mov  testBmp[1], 'X'                ; "BX" instead of "BM"
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7NotBmName, eax, ERR_NOT_BMP
+    CHECK t7NotBmName, ERR_NOT_BMP
 
     INVOKE MakeTestBmp, 5, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, 53 ; smaller than the two headers
-    INVOKE CheckEqual32, ADDR t7SmallName, eax, ERR_NOT_BMP
+    CHECK t7SmallName, ERR_NOT_BMP
 
     INVOKE MakeTestBmp, 5, 3, 24, 0
     mov  edi, OFFSET testBmp + BMP_INFO_START
     mov  (BMPINFOHDR PTR [edi]).biSize, 12  ; old OS/2 header size
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7HdrName, eax, ERR_NOT_BMP
+    CHECK t7HdrName, ERR_NOT_BMP
 
     INVOKE MakeTestBmp, 0, 3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7ZeroWName, eax, ERR_NOT_BMP
+    CHECK t7ZeroWName, ERR_NOT_BMP
 
     INVOKE MakeTestBmp, 5, 0, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7ZeroHName, eax, ERR_NOT_BMP
+    CHECK t7ZeroHName, ERR_NOT_BMP
 
     ; ---- a BMP we do not support: error 3 ----
     INVOKE MakeTestBmp, 5, 3, 8, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7Bits8Name, eax, ERR_UNSUPPORTED
+    CHECK t7Bits8Name, ERR_UNSUPPORTED
 
     INVOKE MakeTestBmp, 5, 3, 24, 1
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7ComprName, eax, ERR_UNSUPPORTED
+    CHECK t7ComprName, ERR_UNSUPPORTED
 
     INVOKE MakeTestBmp, 5, -3, 24, 0
     INVOKE ValidateBmp, ADDR testBmp, testBmpSize
-    INVOKE CheckEqual32, ADDR t7TopName, eax, ERR_UNSUPPORTED
+    CHECK t7TopName, ERR_UNSUPPORTED
 
     ; ---- truncated: the last pixel byte is missing: error 2 ----
     INVOKE MakeTestBmp, 5, 3, 24, 0
     dec  eax                            ; pretend the file is 1 byte shorter
     INVOKE ValidateBmp, ADDR testBmp, eax
-    INVOKE CheckEqual32, ADDR t7TruncName, eax, ERR_NOT_BMP
+    CHECK t7TruncName, ERR_NOT_BMP
 
     ; ---- stride and capacity values ----
     INVOKE GetStride, 1
-    INVOKE CheckEqual32, ADDR stride1Name, eax, 4
+    CHECK stride1Name, 4
     INVOKE GetStride, 5
-    INVOKE CheckEqual32, ADDR stride5Name, eax, 16
+    CHECK stride5Name, 16
     INVOKE GetStride, 7
-    INVOKE CheckEqual32, ADDR stride7Name, eax, 24
+    CHECK stride7Name, 24
     INVOKE GetStride, 8
-    INVOKE CheckEqual32, ADDR stride8Name, eax, 24
+    CHECK stride8Name, 24
     INVOKE GetCapacity, 45
-    INVOKE CheckEqual32, ADDR cap45Name, eax, 0
+    CHECK cap45Name, 0
     INVOKE GetCapacity, 448
-    INVOKE CheckEqual32, ADDR cap448Name, eax, 0
+    CHECK cap448Name, 0
     INVOKE GetCapacity, 456
-    INVOKE CheckEqual32, ADDR cap456Name, eax, 1
+    CHECK cap456Name, 1
     INVOKE GetCapacity, 9216
-    INVOKE CheckEqual32, ADDR cap9216Name, eax, 1096
+    CHECK cap9216Name, 1096
     ret
 TestBmpRules ENDP
 
@@ -832,29 +854,29 @@ TestBmpRules ENDP
 TestCarriers PROC USES ecx
     INVOKE MakeTestBmp, 5, 3, 24, 0     ; stride 16: 1 padding byte per row
     INVOKE CarrierOffset, ADDR testBmp, 0
-    INVOKE CheckEqual32, ADDR w5c0Name, eax, 54
+    CHECK w5c0Name, 54
     INVOKE CarrierOffset, ADDR testBmp, 14
-    INVOKE CheckEqual32, ADDR w5c14Name, eax, 68
+    CHECK w5c14Name, 68
     INVOKE CarrierOffset, ADDR testBmp, 15
-    INVOKE CheckEqual32, ADDR w5c15Name, eax, 70
+    CHECK w5c15Name, 70
     INVOKE CarrierOffset, ADDR testBmp, 44
-    INVOKE CheckEqual32, ADDR w5c44Name, eax, 100
+    CHECK w5c44Name, 100
 
     INVOKE MakeTestBmp, 7, 3, 24, 0     ; stride 24: 3 padding bytes per row
     INVOKE CarrierOffset, ADDR testBmp, 20
-    INVOKE CheckEqual32, ADDR w7c20Name, eax, 74
+    CHECK w7c20Name, 74
     INVOKE CarrierOffset, ADDR testBmp, 21
-    INVOKE CheckEqual32, ADDR w7c21Name, eax, 78
+    CHECK w7c21Name, 78
     INVOKE CarrierOffset, ADDR testBmp, 62
-    INVOKE CheckEqual32, ADDR w7c62Name, eax, 122
+    CHECK w7c62Name, 122
 
     INVOKE MakeTestBmp, 8, 3, 24, 0     ; stride 24 = 8*3: no padding
     INVOKE CarrierOffset, ADDR testBmp, 24
-    INVOKE CheckEqual32, ADDR w8c24Name, eax, 78
+    CHECK w8c24Name, 78
 
     ; copy the 8 x 3 picture (126 bytes) and compare
     INVOKE MakeOutputCopy, ADDR testBmp, testBmpSize, ADDR copyPtr
-    INVOKE CheckEqual32, ADDR copyOkName, eax, ERR_OK
+    CHECK copyOkName, ERR_OK
     mov  ecx, 0
     cmp  copyPtr, 0
     je   NotNew                         ; no buffer at all
@@ -873,9 +895,9 @@ TestCarriers ENDP
 ; ------------------------------------------------------------
 TestAesTables PROC
     movzx eax, sbox[0]
-    INVOKE CheckEqual32, ADDR t2Sbox00Name, eax, 63h
+    CHECK t2Sbox00Name, 63h
     movzx eax, sbox[53h]
-    INVOKE CheckEqual32, ADDR t2Sbox53Name, eax, 0EDh
+    CHECK t2Sbox53Name, 0EDh
     INVOKE CheckBytes, ADDR t2Row0Name, ADDR sbox, ADDR sboxRow0, 16
 
     INVOKE KeyExpansion128, ADDR aesKey, ADDR roundKeys
@@ -932,6 +954,12 @@ IF DEBUG
     INVOKE AesSetTrace, 1
     INVOKE AesEncryptBlock, ADDR roundKeys, ADDR t1Plain, ADDR aesOut
     INVOKE AesSetTrace, 0
+T1Passed:
+ELSE
+    ; release build: AesSetTrace does not exist, so only give a hint
+    cmp  eax, 1
+    je   T1Passed
+    PRINTLN "    T1 failed: set DEBUG EQU 1 in ghost.inc to see every AES round"
 T1Passed:
 ENDIF
 
@@ -1076,14 +1104,14 @@ TestEmbed PROC USES ecx
     ; single bits
     INVOKE EmbedBit, ADDR testBmp, 5, 1
     INVOKE ExtractBit, ADDR testBmp, 5
-    INVOKE CheckEqual32, ADDR bit1Name, eax, 1
+    CHECK bit1Name, 1
     INVOKE EmbedBit, ADDR testBmp, 5, 0
     INVOKE ExtractBit, ADDR testBmp, 5
-    INVOKE CheckEqual32, ADDR bit0Name, eax, 0
+    CHECK bit0Name, 0
 
     ; the text, from carrier 0
     INVOKE EmbedBytes, ADDR testBmp, 0, ADDR t8Text, T8_LEN
-    INVOKE CheckEqual32, ADDR t8OkName, eax, ERR_OK
+    CHECK t8OkName, ERR_OK
     INVOKE ExtractBytes, ADDR testBmp, 0, ADDR t8Back, T8_LEN
     INVOKE CheckBytes, ADDR t8Name, ADDR t8Back, ADDR t8Text, T8_LEN
 
@@ -1104,7 +1132,7 @@ NoneChanged:
 
     ; 27 bytes = 216 carriers, but the picture has only 210
     INVOKE EmbedBytes, ADDR testBmp, 0, ADDR t8Back, 27
-    INVOKE CheckEqual32, ADDR roomName, eax, ERR_TOO_BIG
+    CHECK roomName, ERR_TOO_BIG
 
     INVOKE FreeBuf, beforePtr
     ret
@@ -1244,49 +1272,49 @@ TestReport PROC USES esi
 
     ; identical
     INVOKE CountChanged, ADDR testBmp, esi
-    INVOKE CheckEqual32, ADDR t11SameCnt, eax, 0
+    CHECK t11SameCnt, 0
     INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
     INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
-    INVOKE CheckEqual32, ADDR t11SameName, eax, 1
+    CHECK t11SameName, 1
 
     ; change a padding byte (row 0, byte 15): must not count
     xor  BYTE PTR [esi + BMP_MIN_SIZE + 15], 0FFh
     INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
     INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
-    INVOKE CheckEqual32, ADDR t11PadName, eax, 1
+    CHECK t11PadName, 1
 
     ; half of the carriers differ by 1 (carriers 0, 2, 4, ...)
     INVOKE FlipCarriers, esi, 0, 2
     INVOKE CountChanged, ADDR testBmp, esi
-    INVOKE CheckEqual32, ADDR t11HalfCnt, eax, 75
+    CHECK t11HalfCnt, 75
     INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
     INVOKE RoundScaled, ADDR mseValue, 10000
-    INVOKE CheckEqual32, ADDR t11HalfMse, eax, 5000
+    CHECK t11HalfMse, 5000
     INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
-    INVOKE CheckEqual32, ADDR t11NotSame, eax, 0
+    CHECK t11NotSame, 0
     INVOKE RoundScaled, ADDR psnrValue, 100
-    INVOKE CheckEqual32, ADDR t11HalfPsnr, eax, 5114
+    CHECK t11HalfPsnr, 5114
 
     ; now the other half too: all carriers differ by 1
     INVOKE FlipCarriers, esi, 1, 2
     INVOKE CountChanged, ADDR testBmp, esi
-    INVOKE CheckEqual32, ADDR t11AllCnt, eax, 150
+    CHECK t11AllCnt, 150
     INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
     INVOKE RoundScaled, ADDR mseValue, 10000
-    INVOKE CheckEqual32, ADDR t11AllMse, eax, 10000
+    CHECK t11AllMse, 10000
     INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
     INVOKE RoundScaled, ADDR psnrValue, 100
-    INVOKE CheckEqual32, ADDR t11AllPsnr, eax, 4813
+    CHECK t11AllPsnr, 4813
 
     ; undo all flips, then make carrier 0 bigger by 12 (squared: 144)
     INVOKE FlipCarriers, esi, 0, 1
     add  BYTE PTR [esi + BMP_MIN_SIZE], 12   ; carrier 0 is the first pixel byte
     INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
     INVOKE RoundScaled, ADDR mseValue, 10000
-    INVOKE CheckEqual32, ADDR t11OneMse, eax, 9600
+    CHECK t11OneMse, 9600
     INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
     INVOKE RoundScaled, ADDR psnrValue, 100
-    INVOKE CheckEqual32, ADDR t11OnePsnr, eax, 4831
+    CHECK t11OnePsnr, 4831
 
     INVOKE FreeBuf, beforePtr
     ret
@@ -1357,7 +1385,7 @@ ENDIF
     INVOKE CheckBytes, ADDR kdfEmptyName, ADDR key3, ADDR kdfEmptyExp, 16
 
     INVOKE DerivePositionSeed, ADDR kdfExpected
-    INVOKE CheckEqual32, ADDR seedName, eax, 57CB3F4Fh
+    CHECK seedName, 57CB3F4Fh
     ret
 TestKdf ENDP
 
@@ -1523,13 +1551,13 @@ FillLoop:
 
     ; ---- FileNamePart ----
     INVOKE FileNamePart, ADDR fnPath1
-    INVOKE CheckEqual32, ADDR fn1Name, eax, OFFSET fnPath1 + 10
+    CHECK fn1Name, OFFSET fnPath1 + 10
     INVOKE FileNamePart, ADDR fnPath2
-    INVOKE CheckEqual32, ADDR fn2Name, eax, OFFSET fnPath2 + 2
+    CHECK fn2Name, OFFSET fnPath2 + 2
     INVOKE FileNamePart, ADDR fnPath3
-    INVOKE CheckEqual32, ADDR fn3Name, eax, OFFSET fnPath3
+    CHECK fn3Name, OFFSET fnPath3
     INVOKE FileNamePart, ADDR fnPath4
-    INVOKE CheckEqual32, ADDR fn4Name, eax, OFFSET fnPath4 + 4
+    CHECK fn4Name, OFFSET fnPath4 + 4
 
     ; ---- T9 and T13 (with T12 inside every round trip) ----
     INVOKE SizeSet, ADDR t9Tag, 100, 280     ; N = 84000
@@ -1565,14 +1593,14 @@ WrongDone:
     INVOKE EmbedBit, out2Ptr, 100, eax
     INVOKE ExtractCore, out2Ptr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
            ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
-    INVOKE CheckEqual32, ADDR hdrBadName, eax, ERR_NO_VAULT
+    CHECK hdrBadName, ERR_NO_VAULT
     INVOKE FreeBuf, out2Ptr
 
     ; ---- every payload carrier changed ----
     INVOKE FlipCarriers, outPtr, HEADER_BITS, 1
     INVOKE ExtractCore, outPtr, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
            ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
-    INVOKE CheckEqual32, ADDR payBadName, eax, ERR_BAD_PASSWORD
+    CHECK payBadName, ERR_BAD_PASSWORD
     INVOKE FreeBuf, outPtr
     mov  outPtr, 0
 
@@ -1580,7 +1608,7 @@ WrongDone:
     INVOKE MakeTestBmp, 100, 30, 24, 0
     INVOKE ExtractCore, ADDR testBmp, testBmpSize, ADDR t9Pass, T9_PASS_LEN,
            ADDR filePtr, ADDR fileLenBack, ADDR nameBack, ADDR crcBack
-    INVOKE CheckEqual32, ADDR plainName, eax, ERR_NO_VAULT
+    CHECK plainName, ERR_NO_VAULT
 
     ; ---- unsafe stored names ----
     INVOKE NameCheck, ADDR nameDots, ERR_BAD_PASSWORD, ADDR nameDots, ADDR dotsName
@@ -1602,25 +1630,25 @@ TestVaultFiles PROC USES ecx
     INVOKE SaveFile, ADDR t10Secret, ADDR t8Text, T8_LEN
 
     INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Cover, ADDR t9Pass, 0, 0
-    INVOKE CheckEqual32, ADDR t10SameName, eax, ERR_INPUT
+    CHECK t10SameName, ERR_INPUT
     INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Out, ADDR t9Pass, ADDR hideLenBack, ADDR hideCrcBack
-    INVOKE CheckEqual32, ADDR t10HideName, eax, ERR_OK
+    CHECK t10HideName, ERR_OK
     INVOKE CheckEqual32, ADDR hideLenName, hideLenBack, 39
     INVOKE CalcCrc32, ADDR t8Text, T8_LEN
     INVOKE CheckEqual32, ADDR hideCrcName, hideCrcBack, eax
     INVOKE DeleteFile, ADDR t10Secret   ; extraction must make it again
 
     INVOKE ExtractFile, ADDR t10Out, ADDR emptyFolder, ADDR t9Wrong
-    INVOKE CheckEqual32, ADDR t10WrongName, eax, ERR_BAD_PASSWORD
+    CHECK t10WrongName, ERR_BAD_PASSWORD
     INVOKE LoadFile, ADDR t10Secret, ADDR filePtr, ADDR fileLenBack
-    INVOKE CheckEqual32, ADDR t10NoneName, eax, ERR_FILE
+    CHECK t10NoneName, ERR_FILE
     INVOKE FreeBuf, filePtr
 
     INVOKE ExtractFile, ADDR t10Cover, ADDR emptyFolder, ADDR t9Pass
-    INVOKE CheckEqual32, ADDR t10PlainName, eax, ERR_NO_VAULT
+    CHECK t10PlainName, ERR_NO_VAULT
 
     INVOKE ExtractFile, ADDR t10Out, ADDR emptyFolder, ADDR t9Pass
-    INVOKE CheckEqual32, ADDR t10RightName, eax, ERR_OK
+    CHECK t10RightName, ERR_OK
     INVOKE LoadFile, ADDR t10Secret, ADDR filePtr, ADDR fileLenBack
     mov  ecx, 0
     cmp  eax, ERR_OK
@@ -1641,6 +1669,56 @@ BackDone:
     INVOKE DeleteFile, ADDR t10Out
     ret
 TestVaultFiles ENDP
+
+; ------------------------------------------------------------
+; TestCancel (S8.1, T15): ESC cancel without a real key press.
+; testCancelAt = 1 makes ProgressStep answer "cancelled" after the
+; first payload byte, exactly like a real ESC press would.
+;   1. hide normally (a picture to extract from)
+;   2. extract with the flag: error 9, no extracted file
+;   3. hide with the flag: error 9, no output picture
+;   4. flag back to 0: hiding works again
+; All test files are deleted at the end.
+; ------------------------------------------------------------
+TestCancel PROC
+    INVOKE DeleteFile, ADDR t15Out
+    INVOKE MakeTestBmp, 100, 30, 24, 0
+    INVOKE SaveFile, ADDR t15Cover, ADDR testBmp, testBmpSize
+    INVOKE SaveFile, ADDR t15Secret, ADDR t8Text, T8_LEN
+
+    ; ---- 1. a picture with hidden data ----
+    INVOKE HideFile, ADDR t15Secret, ADDR t15Cover, ADDR t15Out, ADDR t9Pass, 0, 0
+    CHECK t15SetupName, ERR_OK
+
+    ; ---- 2. cancelled extract ----
+    INVOKE DeleteFile, ADDR t15Secret   ; extraction would make it again
+    mov  testCancelAt, 1                ; "ESC" after 1 payload byte
+    INVOKE ExtractFile, ADDR t15Out, ADDR emptyFolder, ADDR t9Pass
+    CHECK t15ExtName, ERR_CANCELLED
+    INVOKE LoadFile, ADDR t15Secret, ADDR filePtr, ADDR fileLenBack
+    CHECK t15ExtNone, ERR_FILE
+    INVOKE FreeBuf, filePtr
+
+    ; ---- 3. cancelled hide ----
+    INVOKE SaveFile, ADDR t15Secret, ADDR t8Text, T8_LEN
+    INVOKE DeleteFile, ADDR t15Out
+    INVOKE HideFile, ADDR t15Secret, ADDR t15Cover, ADDR t15Out, ADDR t9Pass, 0, 0
+    CHECK t15HideName, ERR_CANCELLED
+    INVOKE LoadFile, ADDR t15Out, ADDR filePtr, ADDR fileLenBack
+    CHECK t15HideNone, ERR_FILE
+    INVOKE FreeBuf, filePtr
+    mov  filePtr, 0
+
+    ; ---- 4. no flag: works again ----
+    mov  testCancelAt, 0
+    INVOKE HideFile, ADDR t15Secret, ADDR t15Cover, ADDR t15Out, ADDR t9Pass, 0, 0
+    CHECK t15AgainName, ERR_OK
+
+    INVOKE DeleteFile, ADDR t15Cover
+    INVOKE DeleteFile, ADDR t15Secret
+    INVOKE DeleteFile, ADDR t15Out
+    ret
+TestCancel ENDP
 
 ; ------------------------------------------------------------
 ; MaskOf: ScatterStart for M positions, return the walker's mask.
@@ -1723,27 +1801,27 @@ ChangedCarriers ENDP
 TestScatter PROC USES ecx
     mov  lcgState, 0
     INVOKE LcgNext, ADDR lcgState
-    INVOKE CheckEqual32, ADDR lcg1Name, eax, 3C6EF35Fh
+    CHECK lcg1Name, 3C6EF35Fh
     INVOKE LcgNext, ADDR lcgState
-    INVOKE CheckEqual32, ADDR lcg2Name, eax, 47502932h
+    CHECK lcg2Name, 47502932h
     INVOKE LcgNext, ADDR lcgState
-    INVOKE CheckEqual32, ADDR lcg3Name, eax, 0D1CCF6E9h
+    CHECK lcg3Name, 0D1CCF6E9h
     mov  lcgState, 12345678h
     INVOKE LcgNext, ADDR lcgState
-    INVOKE CheckEqual32, ADDR lcg4Name, eax, 75432777h
+    CHECK lcg4Name, 75432777h
 
     INVOKE MaskOf, 1
-    INVOKE CheckEqual32, ADDR mask1Name, eax, 1
+    CHECK mask1Name, 1
     INVOKE MaskOf, 2
-    INVOKE CheckEqual32, ADDR mask2Name, eax, 1
+    CHECK mask2Name, 1
     INVOKE MaskOf, 3
-    INVOKE CheckEqual32, ADDR mask3Name, eax, 3
+    CHECK mask3Name, 3
     INVOKE MaskOf, 100
-    INVOKE CheckEqual32, ADDR mask100Name, eax, 127
+    CHECK mask100Name, 127
     INVOKE MaskOf, 128
-    INVOKE CheckEqual32, ADDR mask128Name, eax, 127
+    CHECK mask128Name, 127
     INVOKE MaskOf, 129
-    INVOKE CheckEqual32, ADDR mask129Name, eax, 255
+    CHECK mask129Name, 255
 
     INVOKE WalkCheck, 1, 12345678h
     INVOKE WalkCheck, 2, 12345678h
@@ -1862,11 +1940,11 @@ FieldsDone:
 
     ; label checks (the catalog has 4 entries, so it is not full)
     INVOKE CatAddDated, ADDR labEmpty, ADDR picA, 1, 1, 20261212
-    INVOKE CheckEqual32, ADDR t14EmptyName, eax, ERR_INPUT
+    CHECK t14EmptyName, ERR_INPUT
     INVOKE CatAddDated, ADDR labLong, ADDR picA, 1, 1, 20261212
-    INVOKE CheckEqual32, ADDR t14LongName, eax, ERR_INPUT
+    CHECK t14LongName, ERR_INPUT
     INVOKE CatAddDated, ADDR labMax, ADDR picA, 1, 1, 20261212
-    INVOKE CheckEqual32, ADDR t14MaxName, eax, ERR_OK
+    CHECK t14MaxName, ERR_OK
 
     ; remove entry 0 (delta): alpha, charlie, bravo, max move down
     INVOKE CatRemove, 0
@@ -1883,7 +1961,7 @@ FieldsDone:
 RemDone:
     INVOKE ReportResult, ADDR t14RemName, ecx
     INVOKE CatRemove, catCount          ; one past the last entry
-    INVOKE CheckEqual32, ADDR t14RemBad, eax, ERR_INPUT
+    CHECK t14RemBad, ERR_INPUT
 
     ; full: 32 entries fit, the 33rd does not
     INVOKE CatClear
@@ -1922,30 +2000,30 @@ TestCatalogSort PROC USES ebx ecx
     INVOKE CatSortBy, SORT_DATE
     INVOKE CheckBytes, ADDR sortDateName, ADDR catOrder, ADDR ordDate, 16
     INVOKE CatSortBy, 3
-    INVOKE CheckEqual32, ADDR sortBadName, eax, ERR_INPUT
+    CHECK sortBadName, ERR_INPUT
 
     INVOKE CatSortBy, SORT_LABEL
     INVOKE BinarySearch, ADDR labCharlie
-    INVOKE CheckEqual32, ADDR bsCharName, eax, 2
+    CHECK bsCharName, 2
     INVOKE BinarySearch, ADDR labBravo
-    INVOKE CheckEqual32, ADDR bsBravoName, eax, 3
+    CHECK bsBravoName, 3
     INVOKE BinarySearch, ADDR labAlpha
-    INVOKE CheckEqual32, ADDR bsAlphaName, eax, 1
+    CHECK bsAlphaName, 1
     INVOKE BinarySearch, ADDR labDelta
-    INVOKE CheckEqual32, ADDR bsDeltaName, eax, 0
+    CHECK bsDeltaName, 0
     INVOKE BinarySearch, ADDR labZulu
-    INVOKE CheckEqual32, ADDR bsZuluName, eax, -1
+    CHECK bsZuluName, -1
     INVOKE BinarySearch, ADDR labAlph
-    INVOKE CheckEqual32, ADDR bsAlphName, eax, -1
+    CHECK bsAlphName, -1
     INVOKE BinarySearch, ADDR labEmpty
-    INVOKE CheckEqual32, ADDR bsEmptyName, eax, -1
+    CHECK bsEmptyName, -1
     INVOKE BinarySearch, ADDR labLong
-    INVOKE CheckEqual32, ADDR bsLongName, eax, -1
+    CHECK bsLongName, -1
 
     INVOKE CatClear
     INVOKE CatSortBy, SORT_LABEL
     INVOKE BinarySearch, ADDR labAlpha
-    INVOKE CheckEqual32, ADDR bsNoneName, eax, -1
+    CHECK bsNoneName, -1
 
     ; 32 entries added in reverse: entry k has label e(31-k), size 31-k
     mov  ebx, CAT_MAX - 1
@@ -1960,7 +2038,7 @@ RevLoop:
     INVOKE CatSortBy, SORT_LABEL
     INVOKE CheckBytes, ADDR rev32LName, ADDR catOrder, ADDR ordReverse, CAT_MAX * 4
     INVOKE BinarySearch, ADDR labE17
-    INVOKE CheckEqual32, ADDR bsE17Name, eax, 14
+    CHECK bsE17Name, 14
     INVOKE CatSortBy, SORT_SIZE
     INVOKE CheckBytes, ADDR rev32SName, ADDR catOrder, ADDR ordReverse, CAT_MAX * 4
 
@@ -2026,7 +2104,7 @@ TestCatalogFile PROC USES ebx ecx esi edi
     cld
     rep  movsb
     INVOKE CatSave, ADDR t14CatFile
-    INVOKE CheckEqual32, ADDR catSaveName, eax, ERR_OK
+    CHECK catSaveName, ERR_OK
 
     ; look at the file itself
     mov  catFileBack, 0
@@ -2070,7 +2148,7 @@ LoadDone:
     INVOKE CheckBytes, ADDR loadSameName, ADDR catEntries, ADDR catSnap, 4 * SIZEOF CATENTRY
     INVOKE CatSortBy, SORT_LABEL
     INVOKE BinarySearch, ADDR labCharlie
-    INVOKE CheckEqual32, ADDR loadSrchName, eax, 2
+    CHECK loadSrchName, 2
 
     ; an empty catalog
     INVOKE CatClear
@@ -2117,7 +2195,7 @@ MissDone:
     INVOKE ReportResult, ADDR missName, ecx
 
     INVOKE CatSave, ADDR t14BadPath
-    INVOKE CheckEqual32, ADDR badPathName, eax, ERR_WRITE
+    CHECK badPathName, ERR_WRITE
     INVOKE DeleteFile, ADDR t14CatFile  ; clean up
     ret
 TestCatalogFile ENDP
@@ -2219,20 +2297,25 @@ FillLoop:
     cmp  ebx, CAT_MAX
     jb   FillLoop
     INVOKE CatRecordHide, ADDR labZulu, ADDR recPic, 1, 1, ADDR t14CatFile
-    INVOKE CheckEqual32, ADDR recFullName, eax, ERR_CATALOG_FULL
+    CHECK recFullName, ERR_CATALOG_FULL
     INVOKE DeleteFile, ADDR t14CatFile  ; clean up
     ret
 TestCatalogRecord ENDP
 
 ; ------------------------------------------------------------
-; RunAllTests: run every test and print a summary.
+; RunAllTests (S8.2): run every test T1 to T15 and print ONE
+; summary line. Menu choice 6 and /selftest both call it.
 ; Returns: EAX = number of failed tests (0 = all passed)
 ; ------------------------------------------------------------
 RunAllTests PROC
     mov  passCount, 0
     mov  failCount, 0
-    INVOKE PrintText, ADDR titleText
-    INVOKE PrintCrlf
+    PRINTLN "===== Ghost-Vault self-tests (T1 to T15) ====="
+IF DEBUG
+    PRINTLN "(DEBUG build: the derived key is printed, a failed T1 prints every AES round)"
+ELSE
+    PRINTLN "(release build: DEBUG = 0, no debug output)"
+ENDIF
 
     INVOKE TestCrc                      ; S1.2
     INVOKE TestFiles                    ; S1.3
@@ -2252,6 +2335,7 @@ RunAllTests PROC
     INVOKE TestVault                    ; S5.2 (T9, T10, T12, T13)
     INVOKE TestVaultFiles               ; S5.2 (T10 with real files)
     INVOKE TestScatter                  ; S6.1 (T6)
+    INVOKE TestCancel                   ; S8.1 (T15)
     INVOKE CatBackup                    ; keep the user's catalog safe
     INVOKE TestCatalogBasic             ; S6.2 (T14)
     INVOKE TestCatalogSort              ; S7.1 (T14)
@@ -2259,20 +2343,20 @@ RunAllTests PROC
     INVOKE TestCatalogRecord            ; S7.3 (T14)
     INVOKE CatRestore
 
-    ; summary line: "Passed: N   Failed: M"
-    INVOKE PrintText, ADDR sumText1
+    ; one summary line, e.g.
+    ; "SUMMARY T1-T15: 242 passed, 0 failed: ALL TESTS PASSED"
+    PRINT "SUMMARY T1-T15: "
     INVOKE PrintDec32, passCount
-    INVOKE PrintText, ADDR sumText2
+    PRINT " passed, "
     INVOKE PrintDec32, failCount
-    INVOKE PrintCrlf
+    PRINT " failed: "
     cmp  failCount, 0
     jne  SomeFailed
-    INVOKE PrintText, ADDR allOkText
+    PRINTLN "ALL TESTS PASSED"
     jmp  SummaryDone
 SomeFailed:
-    INVOKE PrintText, ADDR someBadText
+    PRINTLN "SOME TESTS FAILED"
 SummaryDone:
-    INVOKE PrintCrlf
     mov  eax, failCount
     ret
 RunAllTests ENDP

@@ -4,6 +4,8 @@
 ;   ComputeMse:   mean squared error, added up in the FPU
 ;   ComputePsnr:  PSNR = 10 * log10(255^2 / MSE) in dB, with the FPU
 ;   ShowCompare:  menu choice 4
+;   S8.1: ProgressStart, ProgressStep, DrawProgress, ProgressEnd:
+;         progress bar, ESC cancel and time taken for hide/extract
 ; Only carrier (colour) bytes are compared: headers and row
 ; padding are skipped. Both pictures must already be checked with
 ; ValidateBmp and have the same width and height.
@@ -15,13 +17,18 @@ INCLUDE ghost.inc
 peakSquared  REAL8 65025.0          ; 255 * 255, the biggest possible error squared
 tenReal      REAL8 10.0
 
-cmpTitle     BYTE "----- Picture comparison -----",0
-carrLabel    BYTE "Carrier bytes:  ",0
-changedLabel BYTE "Changed bytes:  ",0
-mseLabel     BYTE "MSE:            ",0
-psnrLabel    BYTE "PSNR:           ",0
-dbText       BYTE " dB",0
-sameText     BYTE "The images are identical (MSE = 0, PSNR is infinite).",0
+
+; ----- Progress bar and ESC cancel (S8.1) -----
+PUBLIC progressOn, testCancelAt     ; main.asm and selftest.asm set them
+progressOn   DWORD 0            ; 1 = draw the bar and watch ESC (menu only)
+testCancelAt DWORD 0            ; T15: > 0 = act as if ESC was pressed after
+                                ; this many payload bytes (0 = never)
+lastPercent  DWORD -1           ; percent drawn last (-1 = nothing drawn yet)
+barShown     DWORD 0            ; 1 = the bar is on the screen
+barRow       WORD  0            ; screen row of the bar
+startTick    DWORD 0            ; GetTickCount at the start
+barText      BYTE "[", BAR_WIDTH DUP("-"), "] ",0
+percentText  BYTE "%",0
 
 .code
 
@@ -204,13 +211,12 @@ ShowCompare PROC USES ebx esi edi, pPathA:PTR BYTE, pPathB:PTR BYTE
     cmp  eax, (BMPINFOHDR PTR [edi]).biHeight
     jne  NotSameSize
 
-    INVOKE PrintText, ADDR cmpTitle
-    INVOKE PrintCrlf
-    INVOKE PrintText, ADDR carrLabel
+    PRINTLN "----- Picture comparison -----"
+    PRINT "Carrier bytes:  "
     INVOKE GetCarrierCount, pA
     INVOKE PrintDec32, eax
     INVOKE PrintCrlf
-    INVOKE PrintText, ADDR changedLabel
+    PRINT "Changed bytes:  "
     INVOKE CountChanged, pA, pB
     INVOKE PrintDec32, eax
     INVOKE PrintCrlf
@@ -219,18 +225,16 @@ ShowCompare PROC USES ebx esi edi, pPathA:PTR BYTE, pPathB:PTR BYTE
     INVOKE ComputePsnr, ADDR mse, ADDR psnr
     cmp  eax, 1
     je   SamePictures
-    INVOKE PrintText, ADDR mseLabel
+    PRINT "MSE:            "
     INVOKE PrintFixed, ADDR mse, 4      ; 4 digits after the point
     INVOKE PrintCrlf
-    INVOKE PrintText, ADDR psnrLabel
+    PRINT "PSNR:           "
     INVOKE PrintFixed, ADDR psnr, 2     ; 2 digits after the point
-    INVOKE PrintText, ADDR dbText
-    INVOKE PrintCrlf
+    PRINTLN " dB"
     mov  eax, ERR_OK
     jmp  Cleanup
 SamePictures:
-    INVOKE PrintText, ADDR sameText
-    INVOKE PrintCrlf
+    PRINTLN "The images are identical (MSE = 0, PSNR is infinite)."
     mov  eax, ERR_OK
     jmp  Cleanup
 
@@ -243,5 +247,186 @@ Cleanup:
     mov  eax, ebx
     ret
 ShowCompare ENDP
+
+; ------------------------------------------------------------
+; ProgressStart (S8.1): called at the start of HideFile and
+; ExtractFile. Remembers the start time (GetTickCount = milliseconds
+; since Windows started) and forgets any old bar.
+; Returns:  nothing, all registers kept
+; ------------------------------------------------------------
+ProgressStart PROC USES eax ecx edx
+    mov  lastPercent, -1                ; nothing drawn yet
+    mov  barShown, 0
+    INVOKE GetTickCount
+    mov  startTick, eax
+    cmp  progressOn, 0
+    je   Done
+    ; GetAsyncKeyState also remembers "ESC was pressed since the last
+    ; call" (bit 0). Read it once now, so an old ESC press does not
+    ; cancel this new job.
+    INVOKE GetAsyncKeyState, VK_ESCAPE
+Done:
+    ret
+ProgressStart ENDP
+
+; ------------------------------------------------------------
+; ShowBar (S8.1, used by ProgressStep): the first time, print the
+; ESC hint on its own line and remember the row where the bar goes.
+; GetConsoleScreenBufferInfo gives the cursor position; it fails if
+; the output is not a real console (redirected): then no bar.
+; Returns:  nothing, all registers kept; barShown = 1 if we can draw
+; ------------------------------------------------------------
+ShowBar PROC USES eax ecx edx
+    LOCAL info:CONSOLE_SCREEN_BUFFER_INFO, hOut:DWORD
+    PRINTLN "Working... press ESC to cancel"
+    INVOKE GetStdHandle, STD_OUTPUT_HANDLE
+    mov  hOut, eax                      ; (ADDR info below uses EAX)
+    INVOKE GetConsoleScreenBufferInfo, hOut, ADDR info
+    cmp  eax, 0
+    je   Done                           ; not a console: no bar
+    mov  ax, info.dwCursorPosition.Y    ; the row just below the hint
+    mov  barRow, ax
+    mov  barShown, 1
+Done:
+    ret
+ShowBar ENDP
+
+; ------------------------------------------------------------
+; DrawProgress (S8.1): draw the bar on its row, for example
+;   [#####---------------]  25%
+; SetConsoleCursorPosition moves the cursor back to column 0 of
+; the bar row, so the new bar is written over the old one.
+;   number of '#' = percent * BAR_WIDTH / 100, the rest is '-'
+; Receives: percent (0..100)
+; Returns:  nothing, all registers kept
+; ------------------------------------------------------------
+DrawProgress PROC USES eax ebx ecx edx edi, percent:DWORD
+    LOCAL pos:COORD
+    cmp  barShown, 0
+    je   Done                           ; no console to draw on
+
+    mov  pos.X, 0                       ; column 0
+    mov  ax, barRow
+    mov  pos.Y, ax                      ; the bar row
+    INVOKE GetStdHandle, STD_OUTPUT_HANDLE
+    INVOKE SetConsoleCursorPosition, eax, pos
+
+    mov  eax, percent
+    mov  ebx, BAR_WIDTH
+    mul  ebx                            ; EAX = percent * 20 (at most 2000)
+    mov  edx, 0                         ; clear EDX before DIV
+    mov  ecx, 100
+    div  ecx                            ; EAX = number of '#' (0..20)
+    mov  ebx, eax                       ; EBX = filled part
+
+    mov  edi, OFFSET barText + 1        ; first character after "["
+    cld
+    mov  ecx, ebx
+    mov  al, '#'
+    rep  stosb                          ; filled part
+    mov  ecx, BAR_WIDTH
+    sub  ecx, ebx
+    mov  al, '-'
+    rep  stosb                          ; empty part
+
+    INVOKE PrintText, ADDR barText      ; "[#####---------------] "
+    INVOKE PrintDecPadded, percent, 3   ; " 25"
+    INVOKE PrintText, ADDR percentText  ; "%" (kept as data: % is a macro operator)
+Done:
+    ret
+DrawProgress ENDP
+
+; ------------------------------------------------------------
+; ProgressStep (S8.1): EmbedPayload and ExtractPayload call this
+; after every payload byte.
+;   1. Self-test T15: if testCancelAt > 0 and that many bytes are
+;      done, act as if ESC was pressed (no key needed).
+;   2. If progressOn = 0 (self-tests, /hide, /extract): nothing
+;      more, never waits.
+;   3. percent = doneCount * 100 / totalCount. Only when the percent
+;      changes: draw the bar, Sleep a tiny bit, check ESC.
+; GetAsyncKeyState does not wait for a key (non-blocking): it only
+; looks whether ESC is down now (bit 15) or was pressed since the
+; last check (bit 0).
+; Receives: doneCount (bytes done), totalCount (all bytes, > 0)
+; Returns:  EAX = ERR_OK to go on, ERR_CANCELLED to stop
+; ------------------------------------------------------------
+ProgressStep PROC USES ecx edx, doneCount:DWORD, totalCount:DWORD
+    ; ---- 1. simulated cancel for the self-test ----
+    cmp  testCancelAt, 0
+    je   NoTestCancel
+    mov  eax, doneCount
+    cmp  eax, testCancelAt
+    jae  Cancel                         ; unsigned: enough bytes done
+NoTestCancel:
+    ; ---- 2. silent mode ----
+    cmp  progressOn, 0
+    je   GoOn
+
+    ; ---- 3. percent ----
+    mov  eax, doneCount
+    mov  ecx, 100
+    mul  ecx                            ; EDX:EAX = doneCount * 100 (64-bit,
+                                        ; so EDX is the high half, not rubbish)
+    div  totalCount                     ; EAX = percent 0..100
+    cmp  eax, lastPercent
+    je   GoOn                           ; same percent: nothing to redraw
+    cmp  lastPercent, -1
+    jne  Redraw
+    INVOKE ShowBar                      ; first time: hint line and bar row
+Redraw:
+    mov  lastPercent, eax
+    INVOKE DrawProgress, eax
+    cmp  eax, 100
+    jb   NotFull
+    cmp  barShown, 0
+    je   NotFull
+    INVOKE PrintCrlf                    ; 100%: leave the bar line, so the
+    mov  barShown, 0                    ; next text starts on a new line
+NotFull:
+    INVOKE Sleep, PROGRESS_PAUSE_MS     ; tiny pause so small files show the bar
+    INVOKE GetAsyncKeyState, VK_ESCAPE
+    test ax, 8001h                      ; down now, or pressed since last check?
+    jnz  Cancel
+GoOn:
+    mov  eax, ERR_OK
+    ret
+Cancel:
+    mov  eax, ERR_CANCELLED
+    ret
+ProgressStep ENDP
+
+; ------------------------------------------------------------
+; ProgressEnd (S8.1): called at the end of HideFile and ExtractFile.
+; In menu mode: end the bar line and print "Time taken: N ms"
+; (GetTickCount now - GetTickCount at the start). After a cancel,
+; the ESC key press is still waiting in the console input, so we
+; throw it away (FlushConsoleInputBuffer) before the next question.
+; Receives: result = the error code of the job
+; Returns:  nothing, all registers kept
+; ------------------------------------------------------------
+ProgressEnd PROC USES eax ecx edx, result:DWORD
+    cmp  progressOn, 0
+    je   Done                           ; silent mode
+    cmp  barShown, 0
+    je   NoBar
+    INVOKE PrintCrlf                    ; stopped before 100%: leave the bar line
+    mov  barShown, 0
+NoBar:
+    cmp  result, ERR_OK
+    je   ShowTime
+    cmp  result, ERR_CANCELLED
+    jne  Done                           ; other errors: no time line
+    INVOKE GetStdHandle, STD_INPUT_HANDLE
+    INVOKE FlushConsoleInputBuffer, eax ; forget the ESC key
+ShowTime:
+    INVOKE GetTickCount
+    sub  eax, startTick                 ; milliseconds taken
+    PRINT "Time taken: "
+    INVOKE PrintDec32, eax
+    PRINTLN " ms"
+Done:
+    ret
+ProgressEnd ENDP
 
 END

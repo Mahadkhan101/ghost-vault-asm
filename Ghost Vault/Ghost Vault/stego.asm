@@ -8,6 +8,7 @@
 ;         in vault.asm) uses the scattered EmbedPayload below.
 ;   S5.2: EmbedHeader, ExtractHeader (56-byte vault header, carriers 0..447)
 ;         EmbedPayload, ExtractPayload (the encrypted payload)
+;   S8.1: both call ProgressStep after every byte (bar, ESC cancel)
 ;   S6.1: LcgNext, ScatterStart, ScatterNext: the payload bits are
 ;         scattered over carriers 448..N-1 in an order that only the
 ;         right key can repeat. The header stays in plain order.
@@ -337,8 +338,9 @@ PayloadRange ENDP
 ; Bit j of the payload (lowest bit of each byte first) goes into
 ; carrier 448 + ScatterNext(). The walker starts at the seed from
 ; DerivePositionSeed, so only the right key gives the same order.
+; S8.1: after every byte, ProgressStep draws the bar and checks ESC.
 ; Receives: pBmp, pData, dataLen, seed
-; Returns:  EAX = ERR_OK or ERR_TOO_BIG
+; Returns:  EAX = ERR_OK, ERR_TOO_BIG or ERR_CANCELLED (ESC)
 ; ------------------------------------------------------------
 EmbedPayload PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
     LOCAL walk:WALKER
@@ -366,10 +368,16 @@ BitLoop:
     dec  edi
     jnz  BitLoop
     inc  esi
+    mov  eax, esi                       ; S8.1: bytes done = ESI - pData
+    sub  eax, pData
+    INVOKE ProgressStep, eax, dataLen   ; bar, and ESC check
+    cmp  eax, ERR_OK
+    jne  Stopped                        ; ERR_CANCELLED
     dec  ecx
     jnz  ByteLoop
 Finished:
     mov  eax, ERR_OK
+Stopped:
     ret
 TooBig:
     mov  eax, ERR_TOO_BIG
@@ -380,8 +388,9 @@ EmbedPayload ENDP
 ; ExtractPayload (S5.2, scattered in S6.1): read the payload back
 ; from the same positions in the same order (same seed).
 ; SHR the carrier byte (lowest bit -> carry), RCR it into DL.
+; S8.1: after every byte, ProgressStep draws the bar and checks ESC.
 ; Receives: pBmp, pData = buffer, dataLen, seed
-; Returns:  EAX = ERR_OK or ERR_TOO_BIG
+; Returns:  EAX = ERR_OK, ERR_TOO_BIG or ERR_CANCELLED (ESC)
 ; ------------------------------------------------------------
 ExtractPayload PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
     LOCAL walk:WALKER
@@ -408,10 +417,16 @@ BitLoop:
     jnz  BitLoop
     mov  [esi], dl
     inc  esi
+    mov  eax, esi                       ; S8.1: bytes done = ESI - pData
+    sub  eax, pData
+    INVOKE ProgressStep, eax, dataLen   ; bar, and ESC check
+    cmp  eax, ERR_OK
+    jne  Stopped                        ; ERR_CANCELLED
     dec  ecx
     jnz  ByteLoop
 Finished:
     mov  eax, ERR_OK
+Stopped:
     ret
 TooBig:
     mov  eax, ERR_TOO_BIG

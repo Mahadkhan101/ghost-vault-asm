@@ -135,11 +135,11 @@ Note: Checkpoint at the end of today: if S5.2 is not finished, skip S6.1. Keep t
 
 ## Day 7: Friday 11 December: polish, tests and MVP freeze
 
-- [ ] **S8.1**  (needs: S5.2)
+- [x] **S8.1**  (needs: S5.2)
   - Do: Progress bar with GetStdHandle and SetConsoleCursorPosition. ESC to cancel with GetAsyncKeyState and deletion of the half-written output. Time taken with GetTickCount.
   - Done when: T15 passes
   - Commit message: Add progress bar and ESC cancel
-- [ ] **S8.2**  (needs: S5.2)
+- [x] **S8.2**  (needs: S5.2)
   - Do: Finish the self-test menu so RunAllTests runs T1 to T15 and prints a summary. Add the PRINT and CHECK macros and the DEBUG conditional assembly if not already done.
   - Done when: All tests print PASS
   - Commit message: Complete self-test menu and macros

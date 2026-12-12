@@ -20,17 +20,6 @@ INCLUDE ghost.inc
 NAME_BUF_SIZE = NAME_MAX + 1        ; name + zero byte
 
 .data
-hiddenLabel  BYTE "Hidden:    ",0
-bytesOpen    BYTE " (",0
-bytesClose   BYTE " bytes)",0
-payloadLabel BYTE "Payload:   ",0
-ofText       BYTE " of ",0
-capText2     BYTE " bytes capacity",0
-savedLabel   BYTE "Saved:     ",0
-extrLabel    BYTE "Extracted: ",0
-sizeLabel    BYTE "Size:      ",0
-bytesOnly    BYTE " bytes",0
-crcLabel     BYTE "CRC32:     ",0           ; of the file bytes only
 dotFolder    BYTE ".",0
 slashText    BYTE "\",0
 
@@ -107,7 +96,8 @@ SamePath ENDP
 ; Receives: pCover, coverSize, pSecret, secretLen (may be 0),
 ;           pName (the name only, no folders), pPass, passLen,
 ;           ppOut = gets the new picture (coverSize bytes, FreeBuf it)
-; Returns:  EAX = ERR_OK or an error code (then *ppOut = 0)
+; Returns:  EAX = ERR_OK or an error code (then *ppOut = 0),
+;           ERR_CANCELLED if ESC was pressed (S8.1)
 ; ------------------------------------------------------------
 HideCore PROC USES ebx ecx edx esi edi, pCover:PTR BYTE, coverSize:DWORD, pSecret:PTR BYTE, secretLen:DWORD,
                    pName:PTR BYTE, pPass:PTR BYTE, passLen:DWORD, ppOut:PTR DWORD
@@ -194,6 +184,8 @@ HideCore PROC USES ebx ecx edx esi edi, pCover:PTR BYTE, coverSize:DWORD, pSecre
     jne  Failed
     INVOKE EmbedHeader, pOut, ADDR hdr
     INVOKE EmbedPayload, pOut, pPayload, payloadLen, seed
+    cmp  eax, ERR_OK
+    jne  Failed                         ; ESC (ERR_CANCELLED): the copy is freed
     mov  eax, pOut
     mov  [ebx], eax                     ; give the picture to the caller
     mov  pOut, 0                        ; so the cleanup does not free it
@@ -231,7 +223,8 @@ HideCore ENDP
 ; Receives: pBmp, bmpSize, pPass, passLen,
 ;           ppFile = gets the file bytes (FreeBuf it), pFileLen,
 ;           pName = 256-byte buffer for the name, pCrc = gets the CRC32
-; Returns:  EAX = ERR_OK or an error code (then *ppFile = 0)
+; Returns:  EAX = ERR_OK or an error code (then *ppFile = 0),
+;           ERR_CANCELLED if ESC was pressed (S8.1)
 ; ------------------------------------------------------------
 ExtractCore PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, bmpSize:DWORD, pPass:PTR BYTE, passLen:DWORD,
                       ppFile:PTR DWORD, pFileLen:PTR DWORD, pName:PTR BYTE, pCrc:PTR DWORD
@@ -276,6 +269,8 @@ ExtractCore PROC USES ebx ecx edx esi edi, pBmp:PTR BYTE, bmpSize:DWORD, pPass:P
     je   NoMemory
     mov  pPayload, eax
     INVOKE ExtractPayload, pBmp, pPayload, payloadLen, seed
+    cmp  eax, ERR_OK
+    jne  Cleanup                        ; ESC (ERR_CANCELLED)
     INVOKE WipeBytes, ADDR counter, 16  ; counter = nonce + 8 zero bytes
     lea  esi, hdr.nonce
     lea  edi, counter
@@ -382,6 +377,10 @@ ExtractCore ENDP
 ; HideFile (S5.2, menu 1): hide the file secretPath in coverPath
 ; and save the result as outPath. The cover file is never changed.
 ; Refuses (ERR_INPUT) if outPath is the cover or the secret file.
+; S8.1: ProgressStart/ProgressEnd around the work (bar and time in
+; menu mode). The new picture is built in memory and saved only
+; after the LAST bit, so an ESC cancel never leaves a half-written
+; output file (and SaveFile deletes its file if a write fails).
 ; Receives: pSecretPath, pCoverPath, pOutPath, pPass (zero-terminated),
 ;           pPayloadLen, pFileCrc = DWORDs that get the payload size and
 ;           the CRC32 of the file bytes (for the catalog); 0 = not wanted
@@ -395,6 +394,7 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
     mov  pSecret, 0
     mov  secretLen, 0
     mov  pOut, 0
+    INVOKE ProgressStart                ; S8.1: start time
 
     ; never overwrite the cover or the secret
     INVOKE SamePath, pCoverPath, pOutPath
@@ -423,12 +423,11 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
     jne  Cleanup
 
     ; "Hidden:    name (n bytes)"
-    INVOKE PrintText, ADDR hiddenLabel
+    PRINT "Hidden:    "
     INVOKE PrintText, pName
-    INVOKE PrintText, ADDR bytesOpen
+    PRINT " ("
     INVOKE PrintDec32, secretLen
-    INVOKE PrintText, ADDR bytesClose
-    INVOKE PrintCrlf
+    PRINTLN " bytes)"
     ; "Payload:   p of c bytes capacity"
     INVOKE Str_length, pName
     add  eax, secretLen
@@ -438,16 +437,15 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
     je   NoLenWanted
     mov  [ebx], eax
 NoLenWanted:
-    INVOKE PrintText, ADDR payloadLabel
+    PRINT "Payload:   "
     INVOKE PrintDec32, eax
-    INVOKE PrintText, ADDR ofText
+    PRINT " of "
     INVOKE GetCarrierCount, pCover
     INVOKE GetCapacity, eax
     INVOKE PrintDec32, eax
-    INVOKE PrintText, ADDR capText2
-    INVOKE PrintCrlf
+    PRINTLN " bytes capacity"
     ; "Saved:     out.bmp"
-    INVOKE PrintText, ADDR savedLabel
+    PRINT "Saved:     "
     INVOKE PrintText, pOutPath
     INVOKE PrintCrlf
     mov  ebx, pFileCrc                  ; CRC32 of the file bytes, if wanted
@@ -467,6 +465,7 @@ Cleanup:
     INVOKE FreeBuf, pSecret
     INVOKE FreeBuf, pCover
     INVOKE FreeBuf, pOut
+    INVOKE ProgressEnd, result          ; S8.1: time taken
     mov  eax, result
     ret
 HideFile ENDP
@@ -474,7 +473,9 @@ HideFile ENDP
 ; ------------------------------------------------------------
 ; ExtractFile (S5.2, menu 2): get the hidden file out of stegoPath
 ; and save it in outFolder under its stored name. No file is made
-; if anything is wrong (wrong password, damaged data, ...).
+; if anything is wrong (wrong password, damaged data, ESC, ...).
+; S8.1: ProgressStart/ProgressEnd as in HideFile. The file is saved
+; only after all payload bits were read, so ESC leaves no file.
 ; Receives: pStegoPath, pOutFolder ("" = current folder), pPass
 ; Returns:  EAX = ERR_OK or an error code (the caller prints it)
 ; ------------------------------------------------------------
@@ -485,6 +486,7 @@ ExtractFile PROC USES ebx ecx edi, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPa
     mov  pBmp, 0
     mov  pFile, 0
     mov  fileLen, 0
+    INVOKE ProgressStart                ; S8.1: start time
 
     INVOKE LoadFile, pStegoPath, ADDR pBmp, ADDR bmpSize
     cmp  eax, ERR_OK
@@ -526,14 +528,13 @@ AddName:
     cmp  eax, ERR_OK
     jne  Cleanup
 
-    INVOKE PrintText, ADDR extrLabel    ; "Extracted: path"
+    PRINT "Extracted: "
     INVOKE PrintText, ADDR outPath
     INVOKE PrintCrlf
-    INVOKE PrintText, ADDR sizeLabel    ; "Size:      n bytes"
+    PRINT "Size:      "
     INVOKE PrintDec32, fileLen
-    INVOKE PrintText, ADDR bytesOnly
-    INVOKE PrintCrlf
-    INVOKE PrintText, ADDR crcLabel     ; "CRC32:     XXXXXXXX"
+    PRINTLN " bytes"
+    PRINT "CRC32:     "
     INVOKE CalcCrc32, pFile, fileLen    ; CRC of the file alone, so it can be
     INVOKE PrintHex32, eax              ; checked with any other CRC32 tool
     INVOKE PrintCrlf
@@ -547,6 +548,7 @@ Cleanup:
     INVOKE WipeBytes, pFile, fileLen    ; the secret in plain text
     INVOKE FreeBuf, pFile
     INVOKE FreeBuf, pBmp
+    INVOKE ProgressEnd, result          ; S8.1: time taken
     mov  eax, result
     ret
 ExtractFile ENDP
