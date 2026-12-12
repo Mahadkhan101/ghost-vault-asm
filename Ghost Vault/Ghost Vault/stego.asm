@@ -224,7 +224,7 @@ ExtractHeader PROC USES ebx, pBmp:PTR BYTE, pHdr:PTR BYTE
     cmp  eax, ERR_OK
     jne  NoVault                        ; picture too small for a header
     mov  ebx, pHdr
-    cmp  DWORD PTR (VAULTHDR PTR [ebx]).magic, VAULT_MAGIC
+    cmp  (VAULTHDR PTR [ebx]).magicValue, VAULT_MAGIC ; all 4 letters at once (UNION)
     jne  NoVault                        ; first 4 bytes are not "GVLT"
     cmp  (VAULTHDR PTR [ebx]).version, VAULT_VERSION
     jne  NoVault

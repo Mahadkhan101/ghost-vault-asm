@@ -64,8 +64,15 @@ HEADER_BITS    = HEADER_SIZE * 8    ; 448 carriers hold the vault header
 
 ; ---------- Vault header (S5.2) ----------
 ; Stored in plain order in carriers 0..447 (56 bytes x 8 bits).
+; The UNION puts two names on the SAME 4 bytes at offset 0:
+;   magic      = the 4 letters "GVLT" as bytes
+;   magicValue = the same 4 bytes read as one DWORD (VAULT_MAGIC),
+;                so one CMP checks all 4 letters
 VAULTHDR STRUCT
-    magic      BYTE  4 DUP(?)   ; offset 0:  "GVLT"
+    UNION
+      magic      BYTE  4 DUP(?) ; offset 0:  "GVLT" as 4 bytes
+      magicValue DWORD ?        ; offset 0:  the same 4 bytes as a DWORD
+    ENDS                        ; the union is 4 bytes, like before
     version    BYTE  ?          ; offset 4:  VAULT_VERSION
     flags      BYTE  ?          ; offset 5:  0 (not used yet)
     reserved   WORD  ?          ; offset 6:  0

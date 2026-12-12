@@ -661,12 +661,12 @@ TestErrors ENDP
 ; ------------------------------------------------------------
 ; ZeroFlagToEcx: ECX = 1 if the zero flag is set (strings equal),
 ; otherwise ECX = 0. Used after Str_compare.
+; SETZ CL writes 1 into CL if ZF = 1, else 0 (no jump needed);
+; MOVZX then widens CL to all of ECX.
 ; ------------------------------------------------------------
 ZeroFlagToEcx PROC
-    mov  ecx, 0                         ; MOV does not change the flags
-    jne  NotEqual
-    mov  ecx, 1
-NotEqual:
+    setz  cl                            ; CL = 1 if equal, 0 if not
+    movzx ecx, cl                       ; ECX = 0 or 1
     ret
 ZeroFlagToEcx ENDP
 
@@ -1322,6 +1322,8 @@ TestReport ENDP
 
 ; ------------------------------------------------------------
 ; BytesDiffer: EAX = 1 if the two buffers differ somewhere, else 0.
+; REPE CMPSB stops at the first different byte and leaves ZF = 0
+; there; SETNZ turns that flag into the 0/1 answer.
 ; Receives: pA, pB, len
 ; ------------------------------------------------------------
 BytesDiffer PROC USES ecx esi edi, pA:PTR BYTE, pB:PTR BYTE, len:DWORD
@@ -1330,10 +1332,8 @@ BytesDiffer PROC USES ecx esi edi, pA:PTR BYTE, pB:PTR BYTE, len:DWORD
     mov  ecx, len
     cld
     repe cmpsb
-    mov  eax, 0                         ; MOV does not change the flags
-    je   Done                           ; all equal
-    mov  eax, 1
-Done:
+    setnz al                            ; AL = 1 if a byte differs, 0 if all equal
+    movzx eax, al                       ; EAX = 0 or 1
     ret
 BytesDiffer ENDP
 
@@ -1731,8 +1731,9 @@ MaskOf ENDP
 
 ; ------------------------------------------------------------
 ; WalkCheck (S6.1, T6): take M positions from the walker and mark
-; each one in the seenBits bitmap with BTS. BTS copies the old bit
-; into the carry flag, so CF = 1 means "seen before" = a repeat.
+; each one in the seenBits bitmap. BT first tests the bit (copies it
+; into the carry flag): CF = 1 means "seen before" = a repeat.
+; Otherwise BTS sets the bit to mark the position as seen.
 ; M distinct values all below M means every value came once.
 ; Receives: positions = M, seed
 ; ------------------------------------------------------------
@@ -1753,8 +1754,11 @@ NextPos:
     shr  ebx, 5                         ; DWORD number = v / 32
     push eax
     and  eax, 31                        ; bit number inside it = v MOD 32
-    bts  seenBits[ebx*4], eax           ; set the bit, old bit -> CF
-    pop  eax
+    bt   seenBits[ebx*4], eax           ; BT: copy the bit into CF (no change)
+    jc   AlreadySeen                    ; CF = 1: seen before
+    bts  seenBits[ebx*4], eax           ; BTS: set the bit (CF = old bit = 0)
+AlreadySeen:
+    pop  eax                            ; (POP does not change the flags)
     jc   Bad                            ; it was already set: repeat
     dec  ecx
     jnz  NextPos

@@ -143,7 +143,7 @@ Note: Checkpoint at the end of today: if S5.2 is not finished, skip S6.1. Keep t
   - Do: Finish the self-test menu so RunAllTests runs T1 to T15 and prints a summary. Add the PRINT and CHECK macros and the DEBUG conditional assembly if not already done.
   - Done when: All tests print PASS
   - Commit message: Complete self-test menu and macros
-- [ ] **S8.3**  (needs: S7.3, S8.1, S8.2)
+- [x] **S8.3**  (needs: S7.3, S8.1, S8.2)
   - Do: Go through section 6 line by line. For each requirement, write the file and procedure where it is used. Fix every gap that is cheap to fix.
   - Done when: Every row ticked or marked as a known gap
   - Commit message: Requirements review fixes

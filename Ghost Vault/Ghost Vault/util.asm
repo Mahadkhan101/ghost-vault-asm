@@ -65,16 +65,38 @@ decText   BYTE 11 DUP(0)            ; up to 10 decimal digits + zero byte
 ; appears when the output is redirected, e.g. GhostVault.exe /selftest > out.txt
 ; Receives: pText = address of the text
 ; Returns:  nothing, all registers kept
+;
+; S8.3: this procedure builds its stack frame by hand with ENTER
+; and LEAVE (OPTION PROLOGUE:NONE stops MASM from making its own).
+; The frame after "enter 12, 0":
+;   [ebp+8]  = pText             (the parameter, pushed by the caller)
+;   [ebp+4]  = return address
+;   [ebp]    = old EBP           (pushed by ENTER)
+;   [ebp-4]  = textLen           (3 local DWORDs = 12 bytes,
+;   [ebp-8]  = hOut               made by ENTER: ESP = EBP - 12)
+;   [ebp-12] = written
 ; ------------------------------------------------------------
-PrintText PROC USES eax ecx edx, pText:PTR BYTE
-    LOCAL textLen:DWORD, hOut:DWORD, written:DWORD
-    INVOKE Str_length, pText            ; EAX = number of characters
-    mov  textLen, eax
+OPTION PROLOGUE:NONE                    ; no automatic push ebp / mov ebp, esp
+OPTION EPILOGUE:NONE                    ; no automatic leave / ret 4
+PrintText PROC, pText:PTR BYTE
+    enter 12, 0                         ; push ebp, mov ebp,esp, sub esp,12
+    push eax                            ; keep the registers (no USES here)
+    push ecx
+    push edx
+    INVOKE Str_length, DWORD PTR [ebp+8]    ; EAX = number of characters
+    mov  [ebp-4], eax                   ; textLen
     INVOKE GetStdHandle, STD_OUTPUT_HANDLE
-    mov  hOut, eax                      ; handle of standard output
-    INVOKE WriteFile, hOut, pText, textLen, ADDR written, NULL
-    ret
+    mov  [ebp-8], eax                   ; hOut = handle of standard output
+    lea  eax, [ebp-12]                  ; EAX = address of "written"
+    INVOKE WriteFile, DWORD PTR [ebp-8], DWORD PTR [ebp+8], DWORD PTR [ebp-4], eax, NULL
+    pop  edx
+    pop  ecx
+    pop  eax
+    leave                               ; mov esp,ebp, pop ebp: locals are gone
+    ret  4                              ; STDCALL: remove the 1 parameter (4 bytes)
 PrintText ENDP
+OPTION PROLOGUE:PrologueDef             ; back to normal for the other procedures
+OPTION EPILOGUE:EpilogueDef
 
 ; ------------------------------------------------------------
 ; PrintCrlf: go to a new line (carriage return + line feed).
@@ -138,16 +160,27 @@ PrintHexBytes ENDP
 ; Example: 51.1411 with scale 100 -> 5114.
 ; Receives: pReal, scale (the result must fit in 32 bits)
 ; Returns:  EAX = the rounded value
+;
+; S8.3: stack frame made by hand with ENTER and LEAVE:
+;   [ebp+12] = scale, [ebp+8] = pReal, [ebp+4] = return address,
+;   [ebp] = old EBP, [ebp-4] = result (1 local DWORD)
 ; ------------------------------------------------------------
-RoundScaled PROC USES esi, pReal:PTR REAL8, scale:DWORD
-    LOCAL result:DWORD
-    mov  esi, pReal
+OPTION PROLOGUE:NONE
+OPTION EPILOGUE:NONE
+RoundScaled PROC, pReal:PTR REAL8, scale:DWORD
+    enter 4, 0                          ; push ebp, mov ebp,esp, sub esp,4
+    push esi
+    mov  esi, [ebp+8]                   ; ESI = pReal
     fld  REAL8 PTR [esi]                ; ST(0) = value
-    fimul scale                         ; ST(0) = value * scale
-    fistp result                        ; round, store as integer, pop
-    mov  eax, result
-    ret
+    fimul DWORD PTR [ebp+12]            ; ST(0) = value * scale
+    fistp DWORD PTR [ebp-4]             ; result = rounded value, pop
+    mov  eax, [ebp-4]                   ; EAX = result
+    pop  esi
+    leave                               ; mov esp,ebp, pop ebp
+    ret  8                              ; STDCALL: remove 2 parameters (8 bytes)
 RoundScaled ENDP
+OPTION PROLOGUE:PrologueDef
+OPTION EPILOGUE:EpilogueDef
 
 ; ------------------------------------------------------------
 ; PrintFixed: print a positive REAL8 with a fixed number of digits

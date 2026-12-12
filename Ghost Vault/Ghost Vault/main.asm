@@ -432,16 +432,26 @@ DoHide ENDP
 ; with hideLen and hideCrc, and saves vault.cat.
 ; A too long or already used label is asked again.
 ; ------------------------------------------------------------
-CatalogHide PROC USES eax ebx ecx edx
+CatalogHide PROC USES eax ebx ecx edx esi edi
     INVOKE CatGetCount
     cmp  eax, CAT_MAX
     jb   HasRoom
     INVOKE ShowError, ERR_CATALOG_FULL
     jmp  NotAdded
 HasRoom:
+    ; default label = the secret's name, at most 31 characters:
+    ; copy min(name length, 31) bytes. CMOVB copies EAX into ECX only
+    ; when the compare said "below", so ECX = the smaller length.
     INVOKE FileNamePart, ADDR pathBuf   ; the secret's name without folders
-    INVOKE Str_copy, eax, ADDR labelDefault
-    mov  labelDefault[LABEL_SIZE - 1], 0 ; cut it to 31 characters
+    mov  esi, eax                       ; ESI = the name
+    INVOKE Str_length, esi              ; EAX = name length
+    mov  ecx, LABEL_SIZE - 1            ; ECX = 31
+    cmp  eax, ecx
+    cmovb ecx, eax                      ; ECX = min(length, 31) (unsigned)
+    mov  edi, OFFSET labelDefault
+    cld
+    rep  movsb                          ; copy that many characters
+    mov  BYTE PTR [edi], 0              ; end of text
 
 AskLabel:
     INVOKE PrintText, ADDR labelPrompt1 ; Label for the catalog (Enter = name):

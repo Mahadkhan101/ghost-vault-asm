@@ -28,29 +28,36 @@ slashText    BYTE "\",0
 ; ------------------------------------------------------------
 ; FileNamePart: find the file name at the end of a path, e.g.
 ; "C:\docs\secret.txt" -> "secret.txt". The name starts after the
-; last '\', '/' or ':'.
+; last '\', '/' or ':'. S8.3: REPNE SCASB finds the end of the
+; path, then we walk back to the last separator.
 ; Receives: pPath (zero-terminated)
 ; Returns:  EAX = address of the first character of the name
 ;           (points at the zero byte if the path ends with a slash)
 ; ------------------------------------------------------------
-FileNamePart PROC USES edx esi, pPath:PTR BYTE
-    mov  esi, pPath
-    mov  eax, esi                       ; EAX = start of the name so far
-CharLoop:
-    mov  dl, [esi]
-    cmp  dl, 0
-    je   Done
-    inc  esi                            ; ESI = next character
+FileNamePart PROC USES ecx edx edi, pPath:PTR BYTE
+    ; 1. find the end of the path with SCASB: REPNE SCASB compares AL
+    ;    with [EDI] and moves EDI on, until it finds AL (the zero byte)
+    mov  edi, pPath
+    mov  al, 0                          ; look for the zero byte
+    mov  ecx, -1                        ; no length limit (FFFFFFFF)
+    cld                                 ; go forward
+    repne scasb                         ; EDI = one past the zero byte
+    dec  edi                            ; EDI = the zero byte (end of path)
+    ; 2. go back from the end to just after the last separator
+BackLoop:
+    cmp  edi, pPath
+    je   Done                           ; at the start: the whole path is the name
+    mov  dl, [edi - 1]                  ; the character before EDI
     cmp  dl, '\'
-    je   NewStart
+    je   Done
     cmp  dl, '/'
-    je   NewStart
+    je   Done
     cmp  dl, ':'
-    jne  CharLoop
-NewStart:
-    mov  eax, esi                       ; the name starts after this separator
-    jmp  CharLoop
+    je   Done
+    dec  edi
+    jmp  BackLoop
 Done:
+    mov  eax, edi                       ; EAX = first character of the name
     ret
 FileNamePart ENDP
 
@@ -157,7 +164,7 @@ HideCore PROC USES ebx ecx edx esi edi, pCover:PTR BYTE, coverSize:DWORD, pSecre
 
     ; ---- 4. header ----
     INVOKE WipeBytes, ADDR hdr, HEADER_SIZE ; all zero: flags, reserved, tag
-    mov  DWORD PTR hdr.magic, VAULT_MAGIC
+    mov  hdr.magicValue, VAULT_MAGIC    ; "GVLT" (UNION: DWORD view of magic)
     mov  hdr.version, VAULT_VERSION
     mov  eax, payloadLen
     mov  hdr.payloadLen, eax

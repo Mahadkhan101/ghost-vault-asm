@@ -48,26 +48,30 @@ BuildCrcTable ENDP
 ;   for each byte b:  crc = crcTable[(crc XOR b) AND FF] XOR (crc SHR 8)
 ;   result = NOT crc
 ; Builds the table first if that has not been done yet.
+; LODSB reads the next byte into AL and moves ESI on by 1, so the
+; running CRC is kept in EDX (AL is busy with the bytes).
 ; Receives: pBuf, bufLen (bufLen may be 0)
 ; Returns:  EAX = the CRC32 value
 ; ------------------------------------------------------------
-CalcCrc32 PROC USES ebx ecx esi, pBuf:PTR BYTE, bufLen:DWORD
+CalcCrc32 PROC USES ebx ecx edx esi, pBuf:PTR BYTE, bufLen:DWORD
     cmp  tableReady, 0
     jne  TableOk
     INVOKE BuildCrcTable
 TableOk:
-    mov  eax, 0FFFFFFFFh                ; EAX = running CRC, starts all ones
+    mov  edx, 0FFFFFFFFh                ; EDX = running CRC, starts all ones
     mov  esi, pBuf                      ; ESI = next byte
     mov  ecx, bufLen                    ; ECX = bytes left
+    cld                                 ; LODSB goes forward
     jecxz Finish                        ; empty buffer
 ByteLoop:
-    movzx ebx, BYTE PTR [esi]           ; EBX = byte b (upper bits 0)
-    xor  bl, al                         ; EBX = (crc XOR b) AND FF = table index
-    shr  eax, 8                         ; crc SHR 8
-    xor  eax, crcTable[ebx*4]           ; XOR the table entry
-    inc  esi
+    lodsb                               ; AL = byte b, ESI = ESI + 1
+    movzx ebx, al                       ; EBX = b (upper bits 0)
+    xor  bl, dl                         ; EBX = (crc XOR b) AND FF = table index
+    shr  edx, 8                         ; crc SHR 8
+    xor  edx, crcTable[ebx*4]           ; XOR the table entry
     loop ByteLoop
 Finish:
+    mov  eax, edx
     not  eax                            ; flip all bits at the end
     ret
 CalcCrc32 ENDP
