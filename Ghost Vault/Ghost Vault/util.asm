@@ -6,6 +6,7 @@
 ;   S1.3: LoadFile, SaveFile, FreeBuf
 ;   S1.4: ShowError (error message table)
 ;   S5.2: AllocBuf, WipeBytes, ReadPassword
+;   S6.2: PrintDecPadded, PrintPadded, ParseNumber (catalog table and menu)
 ; No "END main" here: only main.asm has the program start.
 ; ============================================================
 
@@ -41,6 +42,7 @@ errTable LABEL BYTE
     ERRROW "Catalog is full"                                    ; 10 ERR_CATALOG_FULL
     ERRROW "Invalid input"                                      ; 11 ERR_INPUT
     ERRROW "The two pictures do not have the same width and height" ; 12 ERR_SIZE_MISMATCH
+    ERRROW "Catalog file is damaged, starting with an empty catalog" ; 13 ERR_CATALOG_BAD
 unknownErrText BYTE "Unknown error",0
 errorWord      BYTE "Error ",0
 colonText      BYTE ": ",0
@@ -49,6 +51,7 @@ crlfText  BYTE 0Dh,0Ah,0
 pointText BYTE ".",0
 zeroText  BYTE "0",0
 starText  BYTE "*",0
+spaceText BYTE " ",0
 eraseText BYTE 8," ",8,0            ; backspace, space, backspace: removes one *
 hexDigits BYTE "0123456789ABCDEF"
 hexText   BYTE 9 DUP(0)             ; 8 hex digits + zero byte
@@ -486,6 +489,85 @@ Finished:
     mov  eax, ERR_OK
     ret
 ReadPassword ENDP
+
+; ------------------------------------------------------------
+; PrintPadded (S6.2): print a text, then spaces until fieldWidth
+; characters were printed (for table columns). A longer text is
+; printed whole.
+; Receives: pText, fieldWidth
+; ------------------------------------------------------------
+PrintPadded PROC USES eax ecx, pText:PTR BYTE, fieldWidth:DWORD
+    INVOKE PrintText, pText
+    INVOKE Str_length, pText            ; EAX = characters printed
+    mov  ecx, fieldWidth
+SpaceLoop:
+    cmp  eax, ecx
+    jae  Done                           ; column is full
+    INVOKE PrintText, ADDR spaceText
+    inc  eax
+    jmp  SpaceLoop
+Done:
+    ret
+PrintPadded ENDP
+
+; ------------------------------------------------------------
+; PrintDecPadded (S6.2): print an unsigned number right-aligned in
+; fieldWidth columns: first count its digits (divide by 10 until
+; 0), print the missing spaces, then the number.
+; Receives: value, fieldWidth
+; ------------------------------------------------------------
+PrintDecPadded PROC USES eax ebx ecx edx, value:DWORD, fieldWidth:DWORD
+    mov  eax, value
+    mov  ebx, 10
+    mov  ecx, 0                         ; ECX = number of digits
+CountLoop:
+    mov  edx, 0                         ; clear EDX before DIV
+    div  ebx
+    inc  ecx
+    cmp  eax, 0
+    jne  CountLoop
+SpaceLoop:
+    cmp  ecx, fieldWidth
+    jae  PrintIt
+    INVOKE PrintText, ADDR spaceText
+    inc  ecx
+    jmp  SpaceLoop
+PrintIt:
+    INVOKE PrintDec32, value
+    ret
+PrintDecPadded ENDP
+
+; ------------------------------------------------------------
+; ParseNumber (S6.2): turn typed digits into a number.
+; Valid only if the text is 1 to 8 digits and nothing else.
+;   value = value * 10 + digit, for each digit
+; Receives: pText, textLen
+; Returns:  EAX = the number (0 .. 99999999), or -1 if not valid
+; ------------------------------------------------------------
+ParseNumber PROC USES ebx ecx esi, pText:PTR BYTE, textLen:DWORD
+    mov  ecx, textLen
+    cmp  ecx, 0
+    je   Invalid                        ; empty
+    cmp  ecx, 8
+    ja   Invalid                        ; too many digits
+    mov  esi, pText
+    mov  eax, 0                         ; EAX = value so far
+DigitLoop:
+    movzx ebx, BYTE PTR [esi]
+    cmp  ebx, '0'
+    jb   Invalid
+    cmp  ebx, '9'
+    ja   Invalid
+    sub  ebx, '0'                       ; '0'..'9' -> 0..9
+    imul eax, eax, 10
+    add  eax, ebx
+    inc  esi
+    loop DigitLoop
+    ret
+Invalid:
+    mov  eax, -1
+    ret
+ParseNumber ENDP
 
 ; ------------------------------------------------------------
 ; GetErrorText (S1.4): find the message for an error code.

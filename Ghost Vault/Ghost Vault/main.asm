@@ -14,7 +14,9 @@
 ;   GhostVault.exe /compare <bmp1> <bmp2>
 ;                              same as menu choice 4 (changed bytes, MSE, PSNR),
 ;                              exit code 0 = OK, otherwise the error code
-;   GhostVault.exe /hide <secret> <cover> <out> <password>
+;   GhostVault.exe /hide <secret> <cover> <out> <password> [label]
+;                              with a label, the picture is also added to
+;                              vault.cat (like menu choice 1)
 ;   GhostVault.exe /extract <stego> <outFolder> <password>
 ;                              same as menu choices 1 and 2. FOR TESTING ONLY:
 ;                              a password on the command line can be seen by
@@ -27,6 +29,7 @@ INCLUDE ghost.inc
 CopyOneFile PROTO, pSrc:PTR BYTE, pDst:PTR BYTE
 ReadPath    PROTO, pBuf:PTR BYTE
 ShowResult  PROTO, errCode:DWORD
+CatalogHide PROTO
 
 INPUT_SIZE = 64             ; max characters read for one menu choice
 MENU_MAX   = 7              ; highest menu choice
@@ -58,7 +61,18 @@ doneMsg      BYTE "Done.",0
 pathPrompt  BYTE "BMP file path: ",0
 firstPrompt  BYTE "First BMP path (original): ",0
 secondPrompt BYTE "Second BMP path (with hidden data): ",0
-catalogMsg  BYTE "Catalog: not built yet",0
+; Catalog (S7.3)
+catFileName  BYTE "vault.cat",0          ; in the current folder
+hideLen      DWORD 0                     ; from HideFile: payload size
+hideCrc      DWORD 0                     ; from HideFile: CRC32 of the file bytes
+labelBuf     BYTE INPUT_SIZE+1 DUP(0)    ; label typed after a hide
+labelDefault BYTE PATH_SIZE DUP(0)       ; the secret's name, cut to 31 characters
+labelPrompt1 BYTE "Label for the catalog (Enter = ",0
+labelPrompt2 BYTE "): ",0
+labelRuleMsg BYTE "A label has 1 to 31 characters.",0
+labelUsedMsg BYTE "That label is already in the catalog. Please choose another.",0
+addedMsg     BYTE "Added to the catalog as: ",0
+notAddedMsg  BYTE "The picture was saved, but it was not added to the catalog.",0
 helpMsg     BYTE "Help: not built yet",0
 
 inputBuf  BYTE INPUT_SIZE+1 DUP(0)    ; text typed by the user (+1 for the zero byte)
@@ -86,7 +100,7 @@ usageMsg    BYTE "Usage: GhostVault.exe                      (menu)",0Dh,0Ah
             BYTE "       GhostVault.exe /copy <source> <dest> (copy a file)",0Dh,0Ah
             BYTE "       GhostVault.exe /info <bmp>          (picture info)",0Dh,0Ah
             BYTE "       GhostVault.exe /compare <bmp1> <bmp2> (compare pictures)",0Dh,0Ah
-            BYTE "       GhostVault.exe /hide <secret> <cover> <out> <password>  (testing only)",0Dh,0Ah
+            BYTE "       GhostVault.exe /hide <secret> <cover> <out> <password> [label]  (testing only)",0Dh,0Ah
             BYTE "       GhostVault.exe /extract <stego> <outFolder> <password>  (testing only)",0Dh,0Ah
             BYTE "Put a path in double quotes if it has spaces.",0Dh,0Ah,0
 
@@ -109,10 +123,10 @@ main PROC
     INVOKE GetCommandLine                       ; EAX = whole command line
     INVOKE NextArg, eax, ADDR argBuf, PATH_SIZE ; skip the program name
     cmp  eax, 0
-    je   MenuLoop
+    je   StartMenu
     INVOKE NextArg, eax, ADDR argBuf, PATH_SIZE ; first option, if any
     cmp  eax, 0
-    je   MenuLoop                               ; no option: normal menu
+    je   StartMenu                              ; no option: normal menu
     mov  cmdPos, eax                            ; remember where we are
 
     INVOKE Str_compare, ADDR argBuf, ADDR selfTestOpt
@@ -181,10 +195,21 @@ HideMode:                                       ; /hide secret cover out passwor
     INVOKE NextArg, eax, ADDR passBuf, PASS_MAX
     cmp  eax, 0
     je   ShowUsage
-    INVOKE HideFile, ADDR srcPath, ADDR dstPath, ADDR pathBuf, ADDR passBuf
+    mov  esi, eax                               ; ESI = rest of the line (label?)
+    INVOKE HideFile, ADDR srcPath, ADDR dstPath, ADDR pathBuf, ADDR passBuf, ADDR hideLen, ADDR hideCrc
     mov  ebx, eax
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX
     INVOKE ShowResult, ebx
+    cmp  ebx, ERR_OK
+    jne  HideExit                               ; nothing to add to the catalog
+    INVOKE NextArg, esi, ADDR labelBuf, INPUT_SIZE
+    cmp  eax, 0
+    je   HideExit                               ; no label given
+    INVOKE CatLoad, ADDR catFileName
+    INVOKE CatRecordHide, ADDR labelBuf, ADDR pathBuf, hideLen, hideCrc, ADDR catFileName
+    mov  ebx, eax                               ; exit code = catalog result
+    INVOKE ShowResult, ebx
+HideExit:
     INVOKE ExitProcess, ebx                     ; exit code = error code (0 = OK)
 
 ExtractMode:                                    ; /extract stego folder password
@@ -210,6 +235,12 @@ SelfTestMode:
     INVOKE ExitProcess, 0                       ; exit code 0 = all passed
 TestsFailed:
     INVOKE ExitProcess, 1                       ; exit code 1 = a test failed
+
+StartMenu:                                      ; S7.2: load vault.cat once
+    INVOKE CatLoad, ADDR catFileName            ; missing file = empty catalog
+    cmp  eax, ERR_OK
+    je   MenuLoop
+    INVOKE ShowError, eax                       ; damaged or unreadable: start empty
 
 MenuLoop:
     call Crlf
@@ -339,8 +370,9 @@ ShowResult ENDP
 ; DoHide (menu choice 1, S5.2): ask for the secret file, the cover
 ; picture, the output picture and the password (twice), then hide.
 ; The password buffers are wiped at the end.
+; S7.3: after a successful hide, CatalogHide adds a catalog entry.
 ; ------------------------------------------------------------
-DoHide PROC USES eax edx
+DoHide PROC USES eax ebx edx
     mov  edx, OFFSET secretPrompt
     call WriteString
     INVOKE ReadPath, ADDR pathBuf
@@ -363,8 +395,14 @@ DoHide PROC USES eax edx
     INVOKE Str_compare, ADDR passBuf, ADDR passBuf2
     jne  NoMatch                        ; the two passwords differ
 
-    INVOKE HideFile, ADDR pathBuf, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf
-    INVOKE ShowResult, eax
+    INVOKE HideFile, ADDR pathBuf, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf, ADDR hideLen, ADDR hideCrc
+    mov  ebx, eax
+    INVOKE WipeBytes, ADDR passBuf, PASS_MAX    ; not needed any more
+    INVOKE WipeBytes, ADDR passBuf2, PASS_MAX
+    INVOKE ShowResult, ebx
+    cmp  ebx, ERR_OK
+    jne  Done
+    INVOKE CatalogHide                  ; S7.3: ask for a label, add, save
     jmp  Done
 EmptyPass:
     mov  edx, OFFSET emptyPassMsg
@@ -380,6 +418,69 @@ Done:
     INVOKE WipeBytes, ADDR passBuf2, PASS_MAX
     ret
 DoHide ENDP
+
+; ------------------------------------------------------------
+; CatalogHide (S7.3): called after a successful hide. Asks for a
+; label (Enter = the secret's file name without folders, cut to 31
+; characters), then adds an entry for the output picture (pathBuf3)
+; with hideLen and hideCrc, and saves vault.cat.
+; A too long or already used label is asked again.
+; ------------------------------------------------------------
+CatalogHide PROC USES eax ebx ecx edx
+    INVOKE CatGetCount
+    cmp  eax, CAT_MAX
+    jb   HasRoom
+    INVOKE ShowError, ERR_CATALOG_FULL
+    jmp  NotAdded
+HasRoom:
+    INVOKE FileNamePart, ADDR pathBuf   ; the secret's name without folders
+    INVOKE Str_copy, eax, ADDR labelDefault
+    mov  labelDefault[LABEL_SIZE - 1], 0 ; cut it to 31 characters
+
+AskLabel:
+    INVOKE PrintText, ADDR labelPrompt1 ; Label for the catalog (Enter = name):
+    INVOKE PrintText, ADDR labelDefault
+    INVOKE PrintText, ADDR labelPrompt2
+    mov  edx, OFFSET labelBuf           ; ReadString: EDX = buffer
+    mov  ecx, INPUT_SIZE                ;             ECX = max characters
+    call ReadString                     ; EAX = characters typed
+    cmp  eax, 0
+    jne  CheckLength
+    INVOKE Str_copy, ADDR labelDefault, ADDR labelBuf ; Enter = the default
+    jmp  CheckUsed
+CheckLength:
+    cmp  eax, LABEL_SIZE - 1
+    jbe  CheckUsed
+    INVOKE ShowError, ERR_INPUT         ; more than 31 characters
+    INVOKE PrintText, ADDR labelRuleMsg
+    INVOKE PrintCrlf
+    jmp  AskLabel
+CheckUsed:
+    INVOKE CatFindLabel, ADDR labelBuf
+    cmp  eax, -1
+    je   AddIt
+    INVOKE PrintText, ADDR labelUsedMsg
+    INVOKE PrintCrlf
+    jmp  AskLabel
+AddIt:
+    INVOKE CatRecordHide, ADDR labelBuf, ADDR pathBuf3, hideLen, hideCrc, ADDR catFileName
+    cmp  eax, ERR_OK
+    jne  Failed
+    INVOKE PrintText, ADDR addedMsg
+    INVOKE PrintText, ADDR labelBuf
+    INVOKE PrintCrlf
+    ret
+Failed:
+    mov  ebx, eax                       ; ShowError changes EAX
+    INVOKE ShowError, ebx
+    cmp  ebx, ERR_WRITE
+    jne  NotAdded
+    ret                                 ; added in memory, only the file failed
+NotAdded:
+    INVOKE PrintText, ADDR notAddedMsg
+    INVOKE PrintCrlf
+    ret
+CatalogHide ENDP
 
 ; ------------------------------------------------------------
 ; DoExtract (menu choice 2, S5.2): ask for the picture, the
@@ -436,10 +537,11 @@ Done:
     ret
 DoCompare ENDP
 
-DoCatalog PROC USES edx
-    mov  edx, OFFSET catalogMsg
-    call WriteString
-    call Crlf
+; ------------------------------------------------------------
+; DoCatalog (menu choice 5, S7.3): the catalog sub-menu.
+; ------------------------------------------------------------
+DoCatalog PROC
+    INVOKE CatMenu, ADDR catFileName
     ret
 DoCatalog ENDP
 

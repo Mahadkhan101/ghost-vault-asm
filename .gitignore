@@ -427,3 +427,6 @@ FodyWeavers.xsd
 
 # Command-line build output (build.bat)
 build/
+
+# Ghost-Vault catalog file (made by the program, S7.2)
+vault.cat

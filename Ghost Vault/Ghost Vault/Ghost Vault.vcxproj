@@ -162,6 +162,7 @@
     <MASM Include="report.asm" />
     <MASM Include="kdf.asm" />
     <MASM Include="vault.asm" />
+    <MASM Include="catalog.asm" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc" />

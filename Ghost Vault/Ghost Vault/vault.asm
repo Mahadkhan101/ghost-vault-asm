@@ -382,10 +382,13 @@ ExtractCore ENDP
 ; HideFile (S5.2, menu 1): hide the file secretPath in coverPath
 ; and save the result as outPath. The cover file is never changed.
 ; Refuses (ERR_INPUT) if outPath is the cover or the secret file.
-; Receives: pSecretPath, pCoverPath, pOutPath, pPass (zero-terminated)
+; Receives: pSecretPath, pCoverPath, pOutPath, pPass (zero-terminated),
+;           pPayloadLen, pFileCrc = DWORDs that get the payload size and
+;           the CRC32 of the file bytes (for the catalog); 0 = not wanted
 ; Returns:  EAX = ERR_OK or an error code (the caller prints it)
 ; ------------------------------------------------------------
-HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE
+HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE,
+                pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD
     LOCAL pCover:DWORD, coverSize:DWORD, pSecret:DWORD, secretLen:DWORD
     LOCAL pOut:DWORD, passLen:DWORD, pName:DWORD, result:DWORD
     mov  pCover, 0
@@ -430,6 +433,11 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
     INVOKE Str_length, pName
     add  eax, secretLen
     add  eax, PAYLOAD_EXTRA
+    mov  ebx, pPayloadLen               ; give it to the caller if wanted
+    cmp  ebx, 0
+    je   NoLenWanted
+    mov  [ebx], eax
+NoLenWanted:
     INVOKE PrintText, ADDR payloadLabel
     INVOKE PrintDec32, eax
     INVOKE PrintText, ADDR ofText
@@ -442,6 +450,12 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
     INVOKE PrintText, ADDR savedLabel
     INVOKE PrintText, pOutPath
     INVOKE PrintCrlf
+    mov  ebx, pFileCrc                  ; CRC32 of the file bytes, if wanted
+    cmp  ebx, 0
+    je   NoCrcWanted
+    INVOKE CalcCrc32, pSecret, secretLen
+    mov  [ebx], eax
+NoCrcWanted:
     mov  eax, ERR_OK
     jmp  Cleanup
 

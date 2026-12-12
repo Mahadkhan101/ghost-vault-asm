@@ -116,19 +116,19 @@ Note: Checkpoint at the end of today: if S5.2 is not finished, skip S6.1. Keep t
 
 ## Day 6: Thursday 10 December: catalog
 
-- [ ] **S6.2**  (needs: S1.1)
+- [x] **S6.2**  (needs: S1.1)
   - Do: catalog.asm: the CATENTRY STRUCT, an array of 32, CatAdd, CatList, CatRemove in memory only.
   - Done when: Can add, list and remove entries
   - Commit message: Add in-memory catalog
-- [ ] **S7.1**  (needs: S6.2)
+- [x] **S7.1**  (needs: S6.2)
   - Do: Recursive QuickSort over entry indexes with XCHG, by label, size or date. BinarySearch by label.
   - Done when: T14 sort and search parts pass
   - Commit message: Add quicksort and binary search
-- [ ] **S7.2**  (needs: S7.1)
+- [x] **S7.2**  (needs: S7.1)
   - Do: CatSave and CatLoad for vault.cat with CreateFile, WriteFile and ReadFile. Load at program start.
   - Done when: T14 persistence part passes
   - Commit message: Save and load catalog file
-- [ ] **S7.3**  (needs: S5.2, S7.2)
+- [x] **S7.3**  (needs: S5.2, S7.2)
   - Do: After a successful hide, ask for a label and add a catalog entry. Extraction works from any picture, with or without the catalog.
   - Done when: Hide adds an entry; extract works with an empty catalog
   - Commit message: Connect catalog to hide and extract

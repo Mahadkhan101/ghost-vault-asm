@@ -29,7 +29,8 @@ ERR_CANCELLED     EQU 9     ; cancelled by user (ESC)
 ERR_CATALOG_FULL  EQU 10    ; catalog full
 ERR_INPUT         EQU 11    ; invalid input
 ERR_SIZE_MISMATCH EQU 12    ; the two pictures have a different width or height
-ERR_LAST          EQU 12    ; highest error code (size of the message table - 1)
+ERR_CATALOG_BAD   EQU 13    ; vault.cat is damaged (the catalog starts empty)
+ERR_LAST          EQU 13    ; highest error code (size of the message table - 1)
 
 ; ---------- BMP file layout (S2.1) ----------
 ; All numbers in a BMP file are little-endian.
@@ -93,6 +94,25 @@ WALKER ENDS
 LCG_MUL = 1664525
 LCG_ADD = 1013904223
 
+; ---------- Catalog (S6.2) ----------
+; One catalog entry = 304 bytes. It never holds a password, a key
+; or the hidden file's name (the label is chosen by the user).
+; Field names: "label" is a MASM directive and "crc32" an x86
+; instruction (MASM ignores case), so we use entryLabel and fileCrc.
+CATENTRY STRUCT
+    entryLabel   BYTE 32 DUP(?)     ; offset 0:   zero-terminated, 1..31 characters
+    imagePath    BYTE 260 DUP(?)    ; offset 32:  full path of the picture with the data
+    payloadBytes DWORD ?            ; offset 292: size of the encrypted payload
+    fileCrc      DWORD ?            ; offset 296: CRC32 of the hidden file's bytes
+    dateStamp    DWORD ?            ; offset 300: YYYYMMDD, e.g. 20261212
+CATENTRY ENDS
+CAT_MAX       = 32          ; entries in the catalog
+LABEL_SIZE    = 32          ; bytes in entryLabel (31 characters + zero)
+CAT_MAGIC     = 54435647h   ; "GVCT" read as a little-endian DWORD
+SORT_LABEL    = 0
+SORT_SIZE     = 1
+SORT_DATE     = 2
+
 ; ---------- Windows functions missing from Irvine's SmallWin.inc ----------
 INVALID_FILE_SIZE = 0FFFFFFFFh      ; GetFileSize returns this on error
 GetFileSize PROTO, hFile:DWORD, lpFileSizeHigh:PTR DWORD    ; returns size in EAX
@@ -124,6 +144,9 @@ PrintText       PROTO, pText:PTR BYTE                   ; zero-terminated text
 PrintCrlf       PROTO                                   ; new line
 PrintHex32      PROTO, value:DWORD                      ; 8 hex digits
 PrintDec32      PROTO, value:DWORD                      ; unsigned decimal
+PrintDecPadded  PROTO, value:DWORD, fieldWidth:DWORD    ; right-aligned in fieldWidth columns
+PrintPadded     PROTO, pText:PTR BYTE, fieldWidth:DWORD ; text, then spaces up to fieldWidth
+ParseNumber     PROTO, pText:PTR BYTE, textLen:DWORD    ; returns value: 0..99999999, or -1 if not a number
 PrintHexBytes   PROTO, pBuf:PTR BYTE, count:DWORD      ; bytes as hex, 2 digits each
 PrintFixed      PROTO, pReal:PTR REAL8, decimals:DWORD  ; e.g. 51.14 (decimals 1..9)
 RoundScaled     PROTO, pReal:PTR REAL8, scale:DWORD     ; returns value: round(value * scale)
@@ -159,7 +182,8 @@ HideCore        PROTO, pCover:PTR BYTE, coverSize:DWORD, pSecret:PTR BYTE, secre
                        pName:PTR BYTE, pPass:PTR BYTE, passLen:DWORD, ppOut:PTR DWORD
 ExtractCore     PROTO, pBmp:PTR BYTE, bmpSize:DWORD, pPass:PTR BYTE, passLen:DWORD,
                        ppFile:PTR DWORD, pFileLen:PTR DWORD, pName:PTR BYTE, pCrc:PTR DWORD
-HideFile        PROTO, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE
+HideFile        PROTO, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE,
+                       pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD  ; the last two may be 0 (not wanted)
 ExtractFile     PROTO, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
 
 ; ----- report.asm -----
@@ -195,13 +219,24 @@ KdfDerive       PROTO, pPass:PTR BYTE, passLen:DWORD, pSalt:PTR BYTE, pKeyOut:PT
 DerivePositionSeed PROTO, pKey:PTR BYTE                 ; returns value: 32-bit LCG seed
 
 ; ----- catalog.asm -----
-CatAdd          PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, secretSize:DWORD
-CatList         PROTO
-CatRemove       PROTO, index:DWORD
-QuickSort       PROTO, lowIdx:SDWORD, highIdx:SDWORD, sortKey:DWORD ; key 0=label 1=size 2=date
-BinarySearch    PROTO, pLabel:PTR BYTE                  ; returns value: index, or -1 if not found
-CatSave         PROTO                                   ; always uses vault.cat
-CatLoad         PROTO
+; catOrder[] holds entry indexes; lists, sorting and searching use it.
+CatClear        PROTO                                   ; empty the catalog (memory only)
+CatAdd          PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, payloadBytes:DWORD, fileCrc:DWORD ; date = today
+CatAddDated     PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, payloadBytes:DWORD, fileCrc:DWORD, dateStamp:DWORD
+CatList         PROTO                                   ; table in catOrder order
+CatRemove       PROTO, index:DWORD                      ; index into the entry array
+CatGetCount     PROTO                                   ; returns value: number of entries
+CatSortBy       PROTO, sortKey:DWORD                    ; SORT_LABEL / SORT_SIZE / SORT_DATE
+QuickSort       PROTO, lowIdx:SDWORD, highIdx:SDWORD, sortKey:DWORD ; sorts catOrder[lowIdx..highIdx]
+BinarySearch    PROTO, pLabel:PTR BYTE                  ; returns value: entry index, or -1 (catOrder must be label-sorted)
+CatSave         PROTO, pPath:PTR BYTE
+CatLoad         PROTO, pPath:PTR BYTE                   ; missing file = empty catalog, ERR_OK
+CatBackup       PROTO                                   ; copy the catalog aside (self-test)
+CatRestore      PROTO                                   ; and put it back
+TodayStamp      PROTO                                   ; returns value: YYYYMMDD from GetLocalTime
+CatFindLabel    PROTO, pLabel:PTR BYTE                  ; returns value: entry index, or -1 (sorts by label first)
+CatRecordHide   PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, payloadBytes:DWORD, fileCrc:DWORD, pCatPath:PTR BYTE
+CatMenu         PROTO, pCatPath:PTR BYTE                ; menu choice 5
 
 ; ----- selftest.asm -----
 RunAllTests     PROTO

@@ -47,10 +47,10 @@ missingTest  BYTE "    LoadFile of a missing file returns ERR_FILE (1)",0
 err1Text     BYTE "Could not open or read the file",0   ; must match row 1
 err11Text    BYTE "Invalid input",0                     ; must match row 11
 unknownText  BYTE "Unknown error",0
-allRowsName  BYTE "    Error codes 0..12 all have a message",0
+allRowsName  BYTE "    Error codes 0..13 all have a message",0
 row1Name     BYTE "    Error text for code 1 is correct",0
 row11Name    BYTE "    Error text for code 11 is correct",0
-unknownName  BYTE "    Error codes 13 and FFFFFFFF give ",22h,"Unknown error",22h,0
+unknownName  BYTE "    Error codes 14 and FFFFFFFF give ",22h,"Unknown error",22h,0
 
 in0     BYTE "0"
 in7     BYTE "7"
@@ -77,6 +77,9 @@ pcColonName BYTE "    ParseChoice(",22h,":",22h,") = invalid",0
 ; does not depend on files or on the working folder.
 TEST_BMP_MAX = 98304                          ; biggest test picture: 54 + 24*3930 = 94374 bytes
 .data?                                        ; not stored in the .exe, only reserved
+catSnap      BYTE 4 * SIZEOF CATENTRY DUP(?)  ; T14: the 4 entries before saving
+catGood      BYTE 8 + 4 * SIZEOF CATENTRY + 1 DUP(?)  ; T14: the good saved file
+catWork      BYTE 8 + 4 * SIZEOF CATENTRY + 1 DUP(?)  ; T14: a copy we damage
 testBmp      BYTE TEST_BMP_MAX DUP(?)
 .data
 testBmpSize  DWORD 0                          ; file size from MakeTestBmp
@@ -351,6 +354,95 @@ t6Empty      BYTE 0
 t6BadText    BYTE "      repeated or out of range: ",0
 spreadName   BYTE "T6  100-byte payload in a 100 x 280 picture changes carriers above 42000 (scattered)",0
 lowName      BYTE "    ... and changes fewer than half of carriers 448..1247 (not plain order)",0
+
+; ----- S6.2 / S7.x: catalog (T14) -----
+EXTERN catEntries:CATENTRY, catOrder:DWORD, catCount:DWORD   ; PUBLIC in catalog.asm
+catFileBack  DWORD 0                          ; LoadFile of the saved catalog
+catFileLen   DWORD 0
+hideLenBack  DWORD 0                          ; from HideFile (for the catalog)
+hideCrcBack  DWORD 0
+hideLenName  BYTE "    HideFile gives payload size 39 (1 + 17 name + 17 file + 4)",0
+hideCrcName  BYTE "    HideFile gives the CRC32 of the file bytes",0
+labDelta     BYTE "delta",0
+labAlpha     BYTE "alpha",0
+labCharlie   BYTE "charlie",0
+labBravo     BYTE "bravo",0
+labZulu      BYTE "zulu",0
+labAlph      BYTE "alph",0
+labLong      BYTE "abcdefghijklmnopqrstuvwxyz012345",0   ; 32 characters: too long
+labMax       BYTE "abcdefghijklmnopqrstuvwxyz01234",0    ; 31 characters: fits
+labNum       BYTE "e00",0                     ; changed to e00..e31 in the tests
+labEmpty     BYTE 0
+picD         BYTE "C:\pics\d.bmp",0
+picA         BYTE "C:\pics\a.bmp",0
+picC         BYTE "C:\pics\c.bmp",0
+picB         BYTE "C:\pics\b.bmp",0
+t14AddName   BYTE "T14 add 4 entries: all OK, count = 4",0
+t14LabName   BYTE "    entry 1 label is ",22h,"alpha",22h,", path, size, CRC and date stored",0
+t14EmptyName BYTE "    empty label is refused with error 11",0
+t14LongName  BYTE "    32-character label is refused with error 11",0
+t14MaxName   BYTE "    31-character label is accepted",0
+t14RemName   BYTE "T14 remove entry 0 (delta): OK, count 5 -> 4, the rest move down",0
+t14RemBad    BYTE "    remove a missing entry (index = count) gives error 11",0
+t14FullName  BYTE "T14 32 entries fit, the 33rd add gives error 10",0
+t14CountName BYTE "    count stays 32 after the refused add",0
+t14ListText  BYTE "    (CatList output, for a visual check:)",0
+; expected catOrder after sorting the four test entries
+ordLabel     DWORD 1, 3, 2, 0                 ; alpha, bravo, charlie, delta
+ordSize      DWORD 1, 2, 0, 3                 ; 100, 200, 300, 400
+ordDate      DWORD 2, 0, 3, 1                 ; 11-10, 12-01, 12-05, 12-15
+ordReverse   DWORD CAT_MAX DUP(0)             ; 31, 30, ..., 0 (filled by the test)
+sortLabName  BYTE "T14 sort by label: alpha, bravo, charlie, delta",0
+sortSizeName BYTE "T14 sort by size: 100, 200, 300, 400",0
+sortDateName BYTE "T14 sort by date: 2026-11-10, 12-01, 12-05, 12-15",0
+sortBadName  BYTE "    sort key 3 gives error 11",0
+bsCharName   BYTE "T14 binary search ",22h,"charlie",22h," -> entry 2",0
+bsBravoName  BYTE "    binary search ",22h,"bravo",22h," -> entry 3",0
+bsAlphaName  BYTE "    binary search ",22h,"alpha",22h," (first) -> entry 1",0
+bsDeltaName  BYTE "    binary search ",22h,"delta",22h," (last) -> entry 0",0
+bsZuluName   BYTE "T14 binary search ",22h,"zulu",22h," (miss) -> -1",0
+bsAlphName   BYTE "    binary search ",22h,"alph",22h," (miss, a prefix) -> -1",0
+bsEmptyName  BYTE "    binary search of an empty label -> -1",0
+bsLongName   BYTE "    binary search of a 32-character label -> -1",0
+bsNoneName   BYTE "    binary search in an empty catalog -> -1",0
+rev32LName   BYTE "T14 32 entries added e31..e00: sort by label gives e00..e31",0
+rev32SName   BYTE "    ... and sort by size gives the same order",0
+bsE17Name    BYTE "    binary search ",22h,"e17",22h," in 32 entries -> entry 14",0
+sameKeyName  BYTE "    32 entries with the same date: the sort keeps every index once",0
+labE17       BYTE "e17",0
+; S7.2 persistence (temporary file, deleted at the end)
+CAT4_SIZE    = 8 + 4 * SIZEOF CATENTRY        ; a saved catalog with 4 entries = 1224 bytes
+t14CatFile   BYTE "gv_t14.cat",0
+t14BadPath   BYTE "gv_no_such_folder\x.cat",0
+catSaveName  BYTE "T14 CatSave of 4 entries returns OK",0
+saveSizeName BYTE "    the file is 8 + 4*304 = 1224 bytes",0
+saveHeadName BYTE "    it starts with ",22h,"GVCT",22h," and count 4",0
+catLoadName  BYTE "T14 CatLoad after CatClear returns OK, count 4",0
+loadSameName BYTE "    the loaded entries equal the saved ones (all 4*304 bytes)",0
+loadSrchName BYTE "    after loading: sort by label, search ",22h,"charlie",22h," -> entry 2",0
+emptyRtName  BYTE "T14 an empty catalog saves and loads back empty",0
+missName     BYTE "T14 a missing file gives an empty catalog and OK",0
+badPathName  BYTE "    CatSave into a missing folder gives error 7",0
+dmgMagic     BYTE "T14 damaged: wrong magic -> error 13, empty catalog",0
+dmgCount     BYTE "    damaged: count 33 -> error 13, empty catalog",0
+dmgShort     BYTE "    damaged: one byte missing -> error 13, empty catalog",0
+dmgLong      BYTE "    damaged: one byte too many -> error 13, empty catalog",0
+dmgHead      BYTE "    damaged: only 3 bytes -> error 13, empty catalog",0
+dmgZero      BYTE "    damaged: 0 bytes -> error 13, empty catalog",0
+dmgLabel     BYTE "    damaged: label without its zero byte -> error 13, empty catalog",0
+dmgNoLabel   BYTE "    damaged: empty label -> error 13, empty catalog",0
+; S7.3: recording a hide in the catalog
+labNote      BYTE "note",0
+recPic       BYTE "gv_pic.bmp",0
+recFull      BYTE PATH_SIZE DUP(0)            ; GetFullPathName of recPic
+recOkName    BYTE "T14 CatRecordHide returns OK and adds 1 entry",0
+recPathName  BYTE "    it stores the FULL path of the picture",0
+recDataName  BYTE "    label, payload size and CRC32 are stored",0
+recDateName  BYTE "    the date is today (TodayStamp)",0
+todayName    BYTE "    TodayStamp looks like a date: 2000..2999, month 1..12, day 1..31",0
+recSavedName BYTE "    the catalog file was saved: CatLoad gives the entry back",0
+recDupName   BYTE "    the same label again is refused with error 11",0
+recFullName  BYTE "    CatRecordHide with 32 entries gives error 10",0
 
 .code
 
@@ -1509,10 +1601,13 @@ TestVaultFiles PROC USES ecx
     INVOKE SaveFile, ADDR t10Cover, ADDR testBmp, testBmpSize
     INVOKE SaveFile, ADDR t10Secret, ADDR t8Text, T8_LEN
 
-    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Cover, ADDR t9Pass
+    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Cover, ADDR t9Pass, 0, 0
     INVOKE CheckEqual32, ADDR t10SameName, eax, ERR_INPUT
-    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Out, ADDR t9Pass
+    INVOKE HideFile, ADDR t10Secret, ADDR t10Cover, ADDR t10Out, ADDR t9Pass, ADDR hideLenBack, ADDR hideCrcBack
     INVOKE CheckEqual32, ADDR t10HideName, eax, ERR_OK
+    INVOKE CheckEqual32, ADDR hideLenName, hideLenBack, 39
+    INVOKE CalcCrc32, ADDR t8Text, T8_LEN
+    INVOKE CheckEqual32, ADDR hideCrcName, hideCrcBack, eax
     INVOKE DeleteFile, ADDR t10Secret   ; extraction must make it again
 
     INVOKE ExtractFile, ADDR t10Out, ADDR emptyFolder, ADDR t9Wrong
@@ -1684,6 +1779,452 @@ LowDone:
 TestScatter ENDP
 
 ; ------------------------------------------------------------
+; SetNumLabel: make labNum = "eNN" for NN = 00..99.
+; ------------------------------------------------------------
+SetNumLabel PROC USES eax ebx edx, number:DWORD
+    mov  eax, number
+    mov  edx, 0
+    mov  ebx, 10
+    div  ebx                            ; EAX = tens, EDX = ones
+    add  al, '0'
+    mov  labNum[1], al
+    add  dl, '0'
+    mov  labNum[2], dl
+    ret
+SetNumLabel ENDP
+
+; ------------------------------------------------------------
+; AddFour: empty the catalog and add the 4 test entries:
+;   0 delta   300 bytes  2026-12-01
+;   1 alpha   100 bytes  2026-12-15
+;   2 charlie 200 bytes  2026-11-10
+;   3 bravo   400 bytes  2026-12-05
+; Returns: ECX = 1 if all 4 adds returned ERR_OK, else 0
+; ------------------------------------------------------------
+AddFour PROC
+    INVOKE CatClear
+    mov  ecx, 1
+    INVOKE CatAddDated, ADDR labDelta, ADDR picD, 300, 0DDDDh, 20261201
+    cmp  eax, ERR_OK
+    je   Ok1
+    mov  ecx, 0
+Ok1:
+    INVOKE CatAddDated, ADDR labAlpha, ADDR picA, 100, 0AAAAh, 20261215
+    cmp  eax, ERR_OK
+    je   Ok2
+    mov  ecx, 0
+Ok2:
+    INVOKE CatAddDated, ADDR labCharlie, ADDR picC, 200, 0CCCCh, 20261110
+    cmp  eax, ERR_OK
+    je   Ok3
+    mov  ecx, 0
+Ok3:
+    INVOKE CatAddDated, ADDR labBravo, ADDR picB, 400, 0BBBBh, 20261205
+    cmp  eax, ERR_OK
+    je   Ok4
+    mov  ecx, 0
+Ok4:
+    ret
+AddFour ENDP
+
+; ------------------------------------------------------------
+; TestCatalogBasic (S6.2, T14): add, list, remove, full.
+; ------------------------------------------------------------
+TestCatalogBasic PROC USES ebx ecx esi
+    INVOKE AddFour
+    cmp  catCount, 4
+    je   CountOk
+    mov  ecx, 0
+CountOk:
+    INVOKE ReportResult, ADDR t14AddName, ecx
+
+    ; entry 1 = alpha, with all its fields
+    mov  esi, OFFSET catEntries + SIZEOF CATENTRY
+    mov  ecx, 0
+    INVOKE Str_compare, esi, ADDR labAlpha
+    jne  FieldsDone
+    lea  eax, (CATENTRY PTR [esi]).imagePath
+    INVOKE Str_compare, eax, ADDR picA
+    jne  FieldsDone
+    cmp  (CATENTRY PTR [esi]).payloadBytes, 100
+    jne  FieldsDone
+    cmp  (CATENTRY PTR [esi]).fileCrc, 0AAAAh
+    jne  FieldsDone
+    cmp  (CATENTRY PTR [esi]).dateStamp, 20261215
+    jne  FieldsDone
+    mov  ecx, 1
+FieldsDone:
+    INVOKE ReportResult, ADDR t14LabName, ecx
+
+    INVOKE PrintText, ADDR t14ListText
+    INVOKE PrintCrlf
+    INVOKE CatList
+
+    ; label checks (the catalog has 4 entries, so it is not full)
+    INVOKE CatAddDated, ADDR labEmpty, ADDR picA, 1, 1, 20261212
+    INVOKE CheckEqual32, ADDR t14EmptyName, eax, ERR_INPUT
+    INVOKE CatAddDated, ADDR labLong, ADDR picA, 1, 1, 20261212
+    INVOKE CheckEqual32, ADDR t14LongName, eax, ERR_INPUT
+    INVOKE CatAddDated, ADDR labMax, ADDR picA, 1, 1, 20261212
+    INVOKE CheckEqual32, ADDR t14MaxName, eax, ERR_OK
+
+    ; remove entry 0 (delta): alpha, charlie, bravo, max move down
+    INVOKE CatRemove, 0
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  RemDone
+    cmp  catCount, 4
+    jne  RemDone
+    INVOKE Str_compare, ADDR catEntries, ADDR labAlpha
+    jne  RemDone
+    INVOKE Str_compare, ADDR catEntries + 2 * SIZEOF CATENTRY, ADDR labBravo
+    jne  RemDone
+    mov  ecx, 1
+RemDone:
+    INVOKE ReportResult, ADDR t14RemName, ecx
+    INVOKE CatRemove, catCount          ; one past the last entry
+    INVOKE CheckEqual32, ADDR t14RemBad, eax, ERR_INPUT
+
+    ; full: 32 entries fit, the 33rd does not
+    INVOKE CatClear
+    mov  ebx, 0
+    mov  ecx, 1
+FillLoop:
+    INVOKE SetNumLabel, ebx
+    INVOKE CatAddDated, ADDR labNum, ADDR picA, ebx, ebx, 20261212
+    cmp  eax, ERR_OK
+    je   FillNext
+    mov  ecx, 0
+FillNext:
+    inc  ebx
+    cmp  ebx, CAT_MAX
+    jb   FillLoop
+    INVOKE CatAddDated, ADDR labZulu, ADDR picA, 1, 1, 20261212
+    cmp  eax, ERR_CATALOG_FULL
+    je   FullOk
+    mov  ecx, 0
+FullOk:
+    INVOKE ReportResult, ADDR t14FullName, ecx
+    INVOKE CheckEqual32, ADDR t14CountName, catCount, CAT_MAX
+    ret
+TestCatalogBasic ENDP
+
+; ------------------------------------------------------------
+; TestCatalogSort (S7.1, T14): QuickSort by each key and
+; BinarySearch hits and misses.
+; ------------------------------------------------------------
+TestCatalogSort PROC USES ebx ecx
+    INVOKE AddFour
+    INVOKE CatSortBy, SORT_LABEL
+    INVOKE CheckBytes, ADDR sortLabName, ADDR catOrder, ADDR ordLabel, 16
+    INVOKE CatSortBy, SORT_SIZE
+    INVOKE CheckBytes, ADDR sortSizeName, ADDR catOrder, ADDR ordSize, 16
+    INVOKE CatSortBy, SORT_DATE
+    INVOKE CheckBytes, ADDR sortDateName, ADDR catOrder, ADDR ordDate, 16
+    INVOKE CatSortBy, 3
+    INVOKE CheckEqual32, ADDR sortBadName, eax, ERR_INPUT
+
+    INVOKE CatSortBy, SORT_LABEL
+    INVOKE BinarySearch, ADDR labCharlie
+    INVOKE CheckEqual32, ADDR bsCharName, eax, 2
+    INVOKE BinarySearch, ADDR labBravo
+    INVOKE CheckEqual32, ADDR bsBravoName, eax, 3
+    INVOKE BinarySearch, ADDR labAlpha
+    INVOKE CheckEqual32, ADDR bsAlphaName, eax, 1
+    INVOKE BinarySearch, ADDR labDelta
+    INVOKE CheckEqual32, ADDR bsDeltaName, eax, 0
+    INVOKE BinarySearch, ADDR labZulu
+    INVOKE CheckEqual32, ADDR bsZuluName, eax, -1
+    INVOKE BinarySearch, ADDR labAlph
+    INVOKE CheckEqual32, ADDR bsAlphName, eax, -1
+    INVOKE BinarySearch, ADDR labEmpty
+    INVOKE CheckEqual32, ADDR bsEmptyName, eax, -1
+    INVOKE BinarySearch, ADDR labLong
+    INVOKE CheckEqual32, ADDR bsLongName, eax, -1
+
+    INVOKE CatClear
+    INVOKE CatSortBy, SORT_LABEL
+    INVOKE BinarySearch, ADDR labAlpha
+    INVOKE CheckEqual32, ADDR bsNoneName, eax, -1
+
+    ; 32 entries added in reverse: entry k has label e(31-k), size 31-k
+    mov  ebx, CAT_MAX - 1
+RevLoop:
+    INVOKE SetNumLabel, ebx
+    INVOKE CatAddDated, ADDR labNum, ADDR picA, ebx, 0, 20261212
+    mov  ecx, CAT_MAX - 1
+    sub  ecx, ebx                       ; ECX = k (this entry's index)
+    mov  ordReverse[ebx*4], ecx         ; place ebx in sorted order holds entry k
+    dec  ebx
+    jns  RevLoop                        ; until EBX goes below 0
+    INVOKE CatSortBy, SORT_LABEL
+    INVOKE CheckBytes, ADDR rev32LName, ADDR catOrder, ADDR ordReverse, CAT_MAX * 4
+    INVOKE BinarySearch, ADDR labE17
+    INVOKE CheckEqual32, ADDR bsE17Name, eax, 14
+    INVOKE CatSortBy, SORT_SIZE
+    INVOKE CheckBytes, ADDR rev32SName, ADDR catOrder, ADDR ordReverse, CAT_MAX * 4
+
+    ; all the same date: the result must still hold each index once
+    INVOKE CatSortBy, SORT_DATE
+    INVOKE WipeBytes, ADDR seenBits, 4
+    mov  ecx, 0
+    mov  ebx, 1                         ; EBX = 1 while all is fine
+SameLoop:
+    mov  eax, catOrder[ecx*4]
+    cmp  eax, CAT_MAX
+    jae  SameBad
+    bts  seenBits, eax                  ; old bit -> CF
+    jnc  SameNext
+SameBad:
+    mov  ebx, 0                         ; out of range or seen twice
+SameNext:
+    inc  ecx
+    cmp  ecx, CAT_MAX
+    jb   SameLoop
+    INVOKE ReportResult, ADDR sameKeyName, ebx
+    ret
+TestCatalogSort ENDP
+
+; ------------------------------------------------------------
+; LoadDamaged: write the first fileLen bytes of catWork to the
+; temporary catalog file, fill the catalog (AddFour), then CatLoad.
+; PASS if CatLoad gives ERR_CATALOG_BAD and the catalog is empty.
+; Afterwards catWork is a fresh copy of the good file again.
+; ------------------------------------------------------------
+LoadDamaged PROC USES ecx esi edi, pName:PTR BYTE, fileLen:DWORD
+    INVOKE SaveFile, ADDR t14CatFile, ADDR catWork, fileLen
+    INVOKE AddFour
+    INVOKE CatLoad, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_CATALOG_BAD
+    jne  Report
+    cmp  catCount, 0
+    jne  Report
+    mov  ecx, 1
+Report:
+    INVOKE ReportResult, pName, ecx
+    mov  esi, OFFSET catGood            ; undo the damage for the next test
+    mov  edi, OFFSET catWork
+    mov  ecx, CAT4_SIZE
+    cld
+    rep  movsb
+    ret
+LoadDamaged ENDP
+
+; ------------------------------------------------------------
+; TestCatalogFile (S7.2, T14): CatSave / CatLoad with a temporary
+; file gv_t14.cat (never vault.cat), deleted at the end.
+; ------------------------------------------------------------
+TestCatalogFile PROC USES ebx ecx esi edi
+    INVOKE DeleteFile, ADDR t14CatFile
+
+    ; save 4 entries and keep a copy of them
+    INVOKE AddFour
+    mov  esi, OFFSET catEntries
+    mov  edi, OFFSET catSnap
+    mov  ecx, 4 * SIZEOF CATENTRY
+    cld
+    rep  movsb
+    INVOKE CatSave, ADDR t14CatFile
+    INVOKE CheckEqual32, ADDR catSaveName, eax, ERR_OK
+
+    ; look at the file itself
+    mov  catFileBack, 0
+    mov  catFileLen, 0
+    INVOKE LoadFile, ADDR t14CatFile, ADDR catFileBack, ADDR catFileLen
+    INVOKE CheckEqual32, ADDR saveSizeName, catFileLen, CAT4_SIZE
+    mov  ebx, 0                         ; EBX = 1 if the head is right
+    mov  esi, catFileBack
+    cmp  esi, 0
+    je   HeadDone                       ; the file could not be read
+    cmp  catFileLen, CAT4_SIZE
+    jne  HeadDone
+    cmp  DWORD PTR [esi], CAT_MAGIC
+    jne  HeadDone
+    cmp  DWORD PTR [esi + 4], 4
+    jne  HeadDone
+    mov  ebx, 1
+    mov  edi, OFFSET catGood            ; keep the good file for the damage tests
+    mov  ecx, CAT4_SIZE
+    cld
+    rep  movsb
+    mov  esi, OFFSET catGood            ; and a copy we can damage
+    mov  edi, OFFSET catWork
+    mov  ecx, CAT4_SIZE
+    rep  movsb
+HeadDone:
+    INVOKE ReportResult, ADDR saveHeadName, ebx
+    INVOKE FreeBuf, catFileBack
+
+    ; load it back into an empty catalog
+    INVOKE CatClear
+    INVOKE CatLoad, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  LoadDone
+    cmp  catCount, 4
+    jne  LoadDone
+    mov  ecx, 1
+LoadDone:
+    INVOKE ReportResult, ADDR catLoadName, ecx
+    INVOKE CheckBytes, ADDR loadSameName, ADDR catEntries, ADDR catSnap, 4 * SIZEOF CATENTRY
+    INVOKE CatSortBy, SORT_LABEL
+    INVOKE BinarySearch, ADDR labCharlie
+    INVOKE CheckEqual32, ADDR loadSrchName, eax, 2
+
+    ; an empty catalog
+    INVOKE CatClear
+    INVOKE CatSave, ADDR t14CatFile
+    mov  ebx, eax
+    INVOKE AddFour
+    INVOKE CatLoad, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  ebx, ERR_OK
+    jne  EmptyDone
+    cmp  eax, ERR_OK
+    jne  EmptyDone
+    cmp  catCount, 0
+    jne  EmptyDone
+    mov  ecx, 1
+EmptyDone:
+    INVOKE ReportResult, ADDR emptyRtName, ecx
+
+    ; damaged files (catWork starts as a copy of the good 4-entry file)
+    mov  catWork[0], 'X'                ; "XVCT"
+    INVOKE LoadDamaged, ADDR dmgMagic, CAT4_SIZE
+    mov  DWORD PTR catWork[4], CAT_MAX + 1
+    INVOKE LoadDamaged, ADDR dmgCount, CAT4_SIZE
+    INVOKE LoadDamaged, ADDR dmgShort, CAT4_SIZE - 1
+    INVOKE LoadDamaged, ADDR dmgLong, CAT4_SIZE + 1
+    INVOKE LoadDamaged, ADDR dmgHead, 3
+    INVOKE LoadDamaged, ADDR dmgZero, 0
+    mov  catWork[8 + LABEL_SIZE - 1], 'x'   ; last byte of entry 0's label
+    INVOKE LoadDamaged, ADDR dmgLabel, CAT4_SIZE
+    mov  catWork[8], 0                  ; entry 0's label is now ""
+    INVOKE LoadDamaged, ADDR dmgNoLabel, CAT4_SIZE
+
+    ; a missing file
+    INVOKE DeleteFile, ADDR t14CatFile
+    INVOKE AddFour
+    INVOKE CatLoad, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  MissDone
+    cmp  catCount, 0
+    jne  MissDone
+    mov  ecx, 1
+MissDone:
+    INVOKE ReportResult, ADDR missName, ecx
+
+    INVOKE CatSave, ADDR t14BadPath
+    INVOKE CheckEqual32, ADDR badPathName, eax, ERR_WRITE
+    INVOKE DeleteFile, ADDR t14CatFile  ; clean up
+    ret
+TestCatalogFile ENDP
+
+; ------------------------------------------------------------
+; TestCatalogRecord (S7.3, T14): CatRecordHide adds the entry that
+; menu 1 adds after a hide, and saves it (to gv_t14.cat here).
+; ------------------------------------------------------------
+TestCatalogRecord PROC USES ebx ecx edx esi
+    INVOKE DeleteFile, ADDR t14CatFile
+    INVOKE CatClear
+    INVOKE CatRecordHide, ADDR labNote, ADDR recPic, 60, 12345678h, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  OkDone
+    cmp  catCount, 1
+    jne  OkDone
+    mov  ecx, 1
+OkDone:
+    INVOKE ReportResult, ADDR recOkName, ecx
+
+    mov  esi, OFFSET catEntries         ; ESI = entry 0
+    INVOKE GetFullPathName, ADDR recPic, PATH_SIZE, ADDR recFull, 0
+    lea  eax, (CATENTRY PTR [esi]).imagePath
+    mov  ecx, 0
+    INVOKE Str_compare, eax, ADDR recFull
+    jne  PathDone
+    mov  ecx, 1
+PathDone:
+    INVOKE ReportResult, ADDR recPathName, ecx
+
+    mov  ecx, 0
+    INVOKE Str_compare, esi, ADDR labNote
+    jne  DataDone
+    cmp  (CATENTRY PTR [esi]).payloadBytes, 60
+    jne  DataDone
+    cmp  (CATENTRY PTR [esi]).fileCrc, 12345678h
+    jne  DataDone
+    mov  ecx, 1
+DataDone:
+    INVOKE ReportResult, ADDR recDataName, ecx
+    INVOKE TodayStamp
+    INVOKE CheckEqual32, ADDR recDateName, (CATENTRY PTR [esi]).dateStamp, eax
+
+    ; TodayStamp: year 2000..2999, month 1..12, day 1..31
+    INVOKE TodayStamp
+    mov  ecx, 0
+    cmp  eax, 20000101
+    jb   TodayDone
+    cmp  eax, 29991231
+    ja   TodayDone
+    mov  edx, 0
+    mov  ebx, 100
+    div  ebx                            ; EAX = YYYYMM, EDX = day
+    cmp  edx, 1
+    jb   TodayDone
+    cmp  edx, 31
+    ja   TodayDone
+    mov  edx, 0
+    div  ebx                            ; EDX = month
+    cmp  edx, 1
+    jb   TodayDone
+    cmp  edx, 12
+    ja   TodayDone
+    mov  ecx, 1
+TodayDone:
+    INVOKE ReportResult, ADDR todayName, ecx
+
+    ; it was saved: load the file into an emptied catalog
+    INVOKE CatClear
+    INVOKE CatLoad, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_OK
+    jne  SavedDone
+    cmp  catCount, 1
+    jne  SavedDone
+    INVOKE Str_compare, ADDR catEntries, ADDR labNote
+    jne  SavedDone
+    mov  ecx, 1
+SavedDone:
+    INVOKE ReportResult, ADDR recSavedName, ecx
+
+    INVOKE CatRecordHide, ADDR labNote, ADDR recPic, 1, 1, ADDR t14CatFile
+    mov  ecx, 0
+    cmp  eax, ERR_INPUT
+    jne  DupDone
+    cmp  catCount, 1
+    jne  DupDone
+    mov  ecx, 1
+DupDone:
+    INVOKE ReportResult, ADDR recDupName, ecx
+
+    ; fill up to 32 entries, then one more
+    mov  ebx, 1
+FillLoop:
+    INVOKE SetNumLabel, ebx
+    INVOKE CatAddDated, ADDR labNum, ADDR picA, 1, 1, 20261212
+    inc  ebx
+    cmp  ebx, CAT_MAX
+    jb   FillLoop
+    INVOKE CatRecordHide, ADDR labZulu, ADDR recPic, 1, 1, ADDR t14CatFile
+    INVOKE CheckEqual32, ADDR recFullName, eax, ERR_CATALOG_FULL
+    INVOKE DeleteFile, ADDR t14CatFile  ; clean up
+    ret
+TestCatalogRecord ENDP
+
+; ------------------------------------------------------------
 ; RunAllTests: run every test and print a summary.
 ; Returns: EAX = number of failed tests (0 = all passed)
 ; ------------------------------------------------------------
@@ -1711,6 +2252,12 @@ RunAllTests PROC
     INVOKE TestVault                    ; S5.2 (T9, T10, T12, T13)
     INVOKE TestVaultFiles               ; S5.2 (T10 with real files)
     INVOKE TestScatter                  ; S6.1 (T6)
+    INVOKE CatBackup                    ; keep the user's catalog safe
+    INVOKE TestCatalogBasic             ; S6.2 (T14)
+    INVOKE TestCatalogSort              ; S7.1 (T14)
+    INVOKE TestCatalogFile              ; S7.2 (T14)
+    INVOKE TestCatalogRecord            ; S7.3 (T14)
+    INVOKE CatRestore
 
     ; summary line: "Passed: N   Failed: M"
     INVOKE PrintText, ADDR sumText1
