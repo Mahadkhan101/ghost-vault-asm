@@ -27,6 +27,12 @@
     <MASM Include="selftest.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="bmp.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+    <MASM Include="aes.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc">

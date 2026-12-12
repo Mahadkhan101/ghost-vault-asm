@@ -30,6 +30,36 @@ ERR_CATALOG_FULL  EQU 10    ; catalog full
 ERR_INPUT         EQU 11    ; invalid input
 ERR_LAST          EQU 11    ; highest error code (size of the message table - 1)
 
+; ---------- BMP file layout (S2.1) ----------
+; All numbers in a BMP file are little-endian.
+; A BMP starts with the 14-byte file header, then the 40-byte info header.
+BMPFILEHDR STRUCT
+    bfType       WORD  ?    ; offset 0:  must be 'BM' (bytes 42h 4Dh = WORD 4D42h)
+    bfSize       DWORD ?    ; offset 2:  file size (we do not trust it)
+    bfReserved1  WORD  ?    ; offset 6
+    bfReserved2  WORD  ?    ; offset 8
+    bfOffBits    DWORD ?    ; offset 10: where the pixel bytes start
+BMPFILEHDR ENDS
+
+BMPINFOHDR STRUCT           ; starts at file offset 14
+    biSize          DWORD  ?    ; offset 14: header size, must be >= 40
+    biWidth         SDWORD ?    ; offset 18: width in pixels, > 0
+    biHeight        SDWORD ?    ; offset 22: > 0 = bottom-up, < 0 = top-down (rejected)
+    biPlanes        WORD   ?    ; offset 26: must be 1
+    biBitCount      WORD   ?    ; offset 28: must be 24
+    biCompression   DWORD  ?    ; offset 30: must be 0 (BI_RGB, no compression)
+    biSizeImage     DWORD  ?    ; offset 34
+    biXPelsPerMeter SDWORD ?    ; offset 38
+    biYPelsPerMeter SDWORD ?    ; offset 42
+    biClrUsed       DWORD  ?    ; offset 46
+    biClrImportant  DWORD  ?    ; offset 50
+BMPINFOHDR ENDS
+
+BMP_INFO_START = 14         ; file offset of the info header (= SIZEOF BMPFILEHDR)
+BMP_MIN_SIZE   = 54         ; 14 + 40: smallest possible BMP file
+BMP_SIGNATURE  = 4D42h      ; 'BM' read as a little-endian WORD
+HEADER_BITS    = HEADER_SIZE * 8    ; 448 carriers hold the vault header
+
 ; ---------- Windows functions missing from Irvine's SmallWin.inc ----------
 INVALID_FILE_SIZE = 0FFFFFFFFh      ; GetFileSize returns this on error
 GetFileSize PROTO, hFile:DWORD, lpFileSizeHigh:PTR DWORD    ; returns size in EAX
@@ -55,12 +85,16 @@ PrintText       PROTO, pText:PTR BYTE                   ; zero-terminated text
 PrintCrlf       PROTO                                   ; new line
 PrintHex32      PROTO, value:DWORD                      ; 8 hex digits
 PrintDec32      PROTO, value:DWORD                      ; unsigned decimal
+PrintHexBytes   PROTO, pBuf:PTR BYTE, count:DWORD      ; bytes as hex, 2 digits each
 ; Command line: copy the next word (or "quoted text") into pArg.
 NextArg         PROTO, pCmd:PTR BYTE, pArg:PTR BYTE, argMax:DWORD ; returns value: pointer after the word, or 0 if none
 
 ; ----- bmp.asm -----
 ValidateBmp     PROTO, pBmp:PTR BYTE, fileSize:DWORD
 GetStride       PROTO, imgWidth:DWORD                   ; returns value: row stride
+GetCarrierCount PROTO, pBmp:PTR BYTE                    ; returns value: N = width*3*height
+GetCapacity     PROTO, carriers:DWORD                   ; returns value: (N - 448) / 8, or 0
+ShowBmpInfo     PROTO, pPath:PTR BYTE                   ; menu 3: load, check, print info
 CarrierOffset   PROTO, pBmp:PTR BYTE, index:DWORD       ; returns value: byte offset in file
 MakeOutputCopy  PROTO, pSrc:PTR BYTE, fileSize:DWORD, ppCopy:PTR DWORD
 
@@ -89,6 +123,14 @@ CalcCrc32       PROTO, pBuf:PTR BYTE, bufLen:DWORD      ; returns value: CRC32
 KeyExpansion128 PROTO, pKey:PTR BYTE, pRoundKeys:PTR BYTE   ; 16-byte key -> 176 bytes
 AesEncryptBlock PROTO, pRoundKeys:PTR BYTE, pIn:PTR BYTE, pOut:PTR BYTE
 AesCtr          PROTO, pKey:PTR BYTE, pCounter:PTR BYTE, pBuf:PTR BYTE, bufLen:DWORD ; in place
+SubBytes        PROTO, pState:PTR BYTE                  ; 16-byte state
+ShiftRows       PROTO, pState:PTR BYTE
+MixColumns      PROTO, pState:PTR BYTE
+AddRoundKey     PROTO, pState:PTR BYTE, pRoundKey:PTR BYTE
+IncCounter128   PROTO, pCounter:PTR BYTE                ; big-endian +1 on 16 bytes
+IF DEBUG
+AesSetTrace     PROTO, onOff:DWORD                      ; 1 = print state after every round
+ENDIF
 
 ; ----- kdf.asm -----
 KdfDerive       PROTO, pPass:PTR BYTE, passLen:DWORD, pSalt:PTR BYTE, pKeyOut:PTR BYTE, pSeedOut:PTR DWORD

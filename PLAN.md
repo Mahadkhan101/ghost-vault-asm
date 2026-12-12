@@ -50,22 +50,22 @@ How to use this file (both of us):
   - Do: Sync check: pull each other's work, build from a clean clone on both laptops, and agree on the procedure signatures in ghost.inc.
   - Done when: Both builds work
   - Commit message: Merge fixes if any
-- [ ] **S2.1**  (needs: S1.3)
+- [x] **S2.1**  (needs: S1.3)
   - Do: bmp.asm: BMP file and info header STRUCTs, ValidateBmp following the rules in 5.2, GetStride, carrier count. Menu choice 3 shows width, height, bits, stride, carriers and capacity. Ask Claude Code to generate small test BMPs with Python, including widths 5 and 7.
   - Done when: T7 passes on the test BMPs
   - Commit message: Add BMP validation and info screen
-- [ ] **S2.2**  (needs: S1.1)
+- [x] **S2.2**  (needs: S1.1)
   - Do: aes.asm part 1: the S-box and Rcon tables (generate them with a Python script, do not type them), KeyExpansion128.
   - Done when: T2 passes (S-box values and round keys)
   - Commit message: Add AES tables and key expansion
-- [ ] **S2.3**  (needs: S2.1)
+- [x] **S2.3**  (needs: S2.1)
   - Do: bmp.asm: CarrierOffset(i) using DIV, and MakeOutputCopy (copy the cover file into a new buffer with REP MOVSB).
   - Done when: Offsets correct on width 5 and 7 images (hand-check three values)
   - Commit message: Add carrier offsets and output copy
 
 ## Day 3: Monday 7 December: AES block, first hiding, counter mode
 
-- [ ] **S3.1**  (needs: S2.2)
+- [x] **S3.1**  (needs: S2.2)
   - Do: aes.asm part 2: SubBytes, ShiftRows, MixColumns, AddRoundKey and AesEncryptBlock. If the result is wrong, print the state after every round and compare with the FIPS-197 Appendix B table.
   - Done when: T1 passes
   - Commit message: Add AES-128 block encryption
@@ -77,7 +77,7 @@ How to use this file (both of us):
   - Do: Make hiding write to a new file only. Never change BMP headers or padding.
   - Done when: T12 passes
   - Commit message: Write output as a copy; protect headers and padding
-- [ ] **S4.1**  (needs: S3.1)
+- [x] **S4.1**  (needs: S3.1)
   - Do: IncCounter128 (big-endian increment across 16 bytes) and AesCtr(key, counterBlock, buffer, len).
   - Done when: T3 and T4 pass
   - Commit message: Add AES-CTR

@@ -9,12 +9,15 @@
 ;   GhostVault.exe /copy <source> <dest>
 ;                              copy a file with LoadFile + SaveFile (S1.3 test),
 ;                              exit code 0 = OK, otherwise the error code
+;   GhostVault.exe /info <bmp> same as menu choice 3 (picture info),
+;                              exit code 0 = OK, otherwise the error code
 ; ============================================================
 
 INCLUDE ghost.inc
 
 ; Procedures used only inside main.asm (written further down)
 CopyOneFile PROTO, pSrc:PTR BYTE, pDst:PTR BYTE
+ReadPath    PROTO, pBuf:PTR BYTE
 
 INPUT_SIZE = 64             ; max characters read for one menu choice
 MENU_MAX   = 7              ; highest menu choice
@@ -35,7 +38,7 @@ byeMsg    BYTE "Goodbye.",0
 
 hideMsg     BYTE "Hide: not built yet",0
 extractMsg  BYTE "Extract: not built yet",0
-infoMsg     BYTE "Picture info: not built yet",0
+pathPrompt  BYTE "BMP file path: ",0
 compareMsg  BYTE "Compare pictures: not built yet",0
 catalogMsg  BYTE "Catalog: not built yet",0
 helpMsg     BYTE "Help: not built yet",0
@@ -47,11 +50,14 @@ argBuf      BYTE PATH_SIZE DUP(0)     ; one word from the command line
 cmdPos      DWORD 0                   ; where the rest of the command line starts
 selfTestOpt BYTE "/selftest",0
 copyOpt     BYTE "/copy",0
+infoOpt     BYTE "/info",0
 srcPath     BYTE PATH_SIZE DUP(0)     ; /copy source file
 dstPath     BYTE PATH_SIZE DUP(0)     ; /copy destination file
+pathBuf     BYTE PATH_SIZE DUP(0)     ; a path typed in the menu
 usageMsg    BYTE "Usage: GhostVault.exe                      (menu)",0Dh,0Ah
             BYTE "       GhostVault.exe /selftest            (run all self-tests)",0Dh,0Ah
             BYTE "       GhostVault.exe /copy <source> <dest> (copy a file)",0Dh,0Ah
+            BYTE "       GhostVault.exe /info <bmp>          (picture info)",0Dh,0Ah
             BYTE "Put a path in double quotes if it has spaces.",0Dh,0Ah,0
 
 ; Messages for /copy
@@ -82,6 +88,8 @@ main PROC
     je   SelfTestMode
     INVOKE Str_compare, ADDR argBuf, ADDR copyOpt
     je   CopyMode
+    INVOKE Str_compare, ADDR argBuf, ADDR infoOpt
+    je   InfoMode
 ShowUsage:                                      ; unknown option or missing path
     INVOKE PrintText, ADDR usageMsg
     INVOKE ExitProcess, 1
@@ -95,6 +103,18 @@ CopyMode:
     je   ShowUsage                              ; no destination given
     INVOKE CopyOneFile, ADDR srcPath, ADDR dstPath
     INVOKE ExitProcess, eax                     ; exit code = error code (0 = OK)
+
+InfoMode:
+    INVOKE NextArg, cmdPos, ADDR srcPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage                              ; no file given
+    INVOKE ShowBmpInfo, ADDR srcPath            ; EAX = error code
+    mov  ebx, eax
+    cmp  ebx, ERR_OK
+    je   InfoExit
+    INVOKE ShowError, ebx                       ; "Error N: message"
+InfoExit:
+    INVOKE ExitProcess, ebx                     ; exit code = error code (0 = OK)
 
 SelfTestMode:
     INVOKE RunAllTests                          ; EAX = number of failed tests
@@ -188,6 +208,28 @@ BadInput:
 ReadMenuChoice ENDP
 
 ; ------------------------------------------------------------
+; ReadPath: read one file path typed by the user into pBuf
+; (PATH_SIZE bytes). If the user pasted it with double quotes
+; ("Copy as path" in Explorer does that), the quotes are removed.
+; Receives: pBuf
+; Returns:  nothing, all registers kept
+; ------------------------------------------------------------
+ReadPath PROC USES eax ecx edx esi, pBuf:PTR BYTE
+    mov  edx, pBuf                      ; ReadString: EDX = buffer
+    mov  ecx, PATH_SIZE - 1             ;             ECX = max characters
+    call ReadString
+    mov  esi, pBuf
+    cmp  BYTE PTR [esi], '"'
+    jne  Done                           ; no quotes: keep the text as it is
+    ; NextArg copies the text between the quotes into argBuf ...
+    INVOKE NextArg, pBuf, ADDR argBuf, PATH_SIZE
+    ; ... and we copy it back into pBuf
+    INVOKE Str_copy, ADDR argBuf, pBuf
+Done:
+    ret
+ReadPath ENDP
+
+; ------------------------------------------------------------
 ; Menu procedures for choices 1 to 7.
 ; For now each one only prints "not built yet".
 ; Later steps replace the body of their own procedure.
@@ -206,10 +248,19 @@ DoExtract PROC USES edx
     ret
 DoExtract ENDP
 
-DoInfo PROC USES edx
-    mov  edx, OFFSET infoMsg
+; ------------------------------------------------------------
+; DoInfo (menu choice 3, S2.1): ask for a BMP path and show
+; width, height, bits, stride, carriers and capacity.
+; ------------------------------------------------------------
+DoInfo PROC USES eax edx
+    mov  edx, OFFSET pathPrompt         ; "BMP file path: "
     call WriteString
-    call Crlf
+    INVOKE ReadPath, ADDR pathBuf
+    INVOKE ShowBmpInfo, ADDR pathBuf    ; EAX = error code
+    cmp  eax, ERR_OK
+    je   Done
+    INVOKE ShowError, eax               ; "Error N: message"
+Done:
     ret
 DoInfo ENDP
 

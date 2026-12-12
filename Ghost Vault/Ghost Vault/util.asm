@@ -1,6 +1,6 @@
 ; ============================================================
 ; util.asm - helper procedures
-;   Printing:     PrintText, PrintCrlf, PrintHex32, PrintDec32
+;   Printing:     PrintText, PrintCrlf, PrintHex32, PrintDec32, PrintHexBytes
 ;   Command line: NextArg
 ;   S1.3: LoadFile, SaveFile, FreeBuf
 ;   S1.4: ShowError (error message table)
@@ -95,6 +95,33 @@ HexLoop:
     INVOKE PrintText, ADDR hexText
     ret
 PrintHex32 ENDP
+
+; ------------------------------------------------------------
+; PrintHexBytes: print count bytes as hex, 2 digits per byte,
+; no spaces, in memory order. Example: 3925841D02DC...
+; Used by the self-tests and the AES round printout.
+; Receives: pBuf, count
+; ------------------------------------------------------------
+PrintHexBytes PROC USES eax ebx ecx esi, pBuf:PTR BYTE, count:DWORD
+    mov  esi, pBuf
+    mov  ecx, count
+    jecxz Done                          ; nothing to print
+ByteLoop:
+    movzx eax, BYTE PTR [esi]
+    mov  ebx, eax
+    shr  ebx, 4                         ; high 4 bits
+    mov  bl, hexDigits[ebx]
+    mov  hexText[0], bl
+    and  eax, 0Fh                       ; low 4 bits
+    mov  al, hexDigits[eax]
+    mov  hexText[1], al
+    mov  hexText[2], 0
+    INVOKE PrintText, ADDR hexText
+    inc  esi
+    loop ByteLoop
+Done:
+    ret
+PrintHexBytes ENDP
 
 ; ------------------------------------------------------------
 ; PrintDec32: print an unsigned 32-bit value in decimal.

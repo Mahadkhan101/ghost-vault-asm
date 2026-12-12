@@ -156,6 +156,8 @@
     <MASM Include="util.asm" />
     <MASM Include="crc.asm" />
     <MASM Include="selftest.asm" />
+    <MASM Include="bmp.asm" />
+    <MASM Include="aes.asm" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc" />
