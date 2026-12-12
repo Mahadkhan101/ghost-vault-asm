@@ -28,7 +28,8 @@ ERR_MEMORY        EQU 8     ; out of memory
 ERR_CANCELLED     EQU 9     ; cancelled by user (ESC)
 ERR_CATALOG_FULL  EQU 10    ; catalog full
 ERR_INPUT         EQU 11    ; invalid input
-ERR_LAST          EQU 11    ; highest error code (size of the message table - 1)
+ERR_SIZE_MISMATCH EQU 12    ; the two pictures have a different width or height
+ERR_LAST          EQU 12    ; highest error code (size of the message table - 1)
 
 ; ---------- BMP file layout (S2.1) ----------
 ; All numbers in a BMP file are little-endian.
@@ -86,6 +87,8 @@ PrintCrlf       PROTO                                   ; new line
 PrintHex32      PROTO, value:DWORD                      ; 8 hex digits
 PrintDec32      PROTO, value:DWORD                      ; unsigned decimal
 PrintHexBytes   PROTO, pBuf:PTR BYTE, count:DWORD      ; bytes as hex, 2 digits each
+PrintFixed      PROTO, pReal:PTR REAL8, decimals:DWORD  ; e.g. 51.14 (decimals 1..9)
+RoundScaled     PROTO, pReal:PTR REAL8, scale:DWORD     ; returns value: round(value * scale)
 ; Command line: copy the next word (or "quoted text") into pArg.
 NextArg         PROTO, pCmd:PTR BYTE, pArg:PTR BYTE, argMax:DWORD ; returns value: pointer after the word, or 0 if none
 
@@ -101,6 +104,9 @@ MakeOutputCopy  PROTO, pSrc:PTR BYTE, fileSize:DWORD, ppCopy:PTR DWORD
 ; ----- stego.asm -----
 EmbedBit        PROTO, pBmp:PTR BYTE, index:DWORD, bitVal:DWORD
 ExtractBit      PROTO, pBmp:PTR BYTE, index:DWORD       ; returns value: 0 or 1
+EmbedBytes      PROTO, pBmp:PTR BYTE, startCarrier:DWORD, pData:PTR BYTE, dataLen:DWORD
+ExtractBytes    PROTO, pBmp:PTR BYTE, startCarrier:DWORD, pData:PTR BYTE, dataLen:DWORD
+HideInCopy      PROTO, pCover:PTR BYTE, coverSize:DWORD, pData:PTR BYTE, dataLen:DWORD, ppOut:PTR DWORD
 EmbedHeader     PROTO, pBmp:PTR BYTE, pHdr:PTR BYTE     ; 56 bytes into carriers 0..447
 ExtractHeader   PROTO, pBmp:PTR BYTE, pHdr:PTR BYTE     ; checks magic and header CRC
 LcgNext         PROTO, pState:PTR DWORD                 ; returns value: new state
@@ -110,8 +116,9 @@ ExtractPayload  PROTO, pBmp:PTR BYTE, pData:PTR BYTE, dataLen:DWORD, seed:DWORD
 ; ----- report.asm -----
 CountChanged    PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE   ; returns value: changed byte count
 ComputeMse      PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE, pMse:PTR REAL8
-ComputePsnr     PROTO, pMse:PTR REAL8, pPsnr:PTR REAL8
+ComputePsnr     PROTO, pMse:PTR REAL8, pPsnr:PTR REAL8   ; returns value: 1 if MSE = 0 (identical), else 0
 DrawProgress    PROTO, doneCount:DWORD, totalCount:DWORD
+ShowCompare     PROTO, pPathA:PTR BYTE, pPathB:PTR BYTE ; menu 4: print changed, MSE, PSNR
 
 ; ----- crc.asm -----
 BuildCrcTable   PROTO
@@ -133,8 +140,10 @@ AesSetTrace     PROTO, onOff:DWORD                      ; 1 = print state after 
 ENDIF
 
 ; ----- kdf.asm -----
-KdfDerive       PROTO, pPass:PTR BYTE, passLen:DWORD, pSalt:PTR BYTE, pKeyOut:PTR BYTE, pSeedOut:PTR DWORD
-MakeSaltNonce   PROTO, pSalt:PTR BYTE, pNonce:PTR BYTE
+InitRandom      PROTO                                   ; call once at program start
+MakeSaltNonce   PROTO, pSalt:PTR BYTE, pNonce:PTR BYTE  ; 16-byte salt, 8-byte nonce
+KdfDerive       PROTO, pPass:PTR BYTE, passLen:DWORD, pSalt:PTR BYTE, pKeyOut:PTR BYTE
+DerivePositionSeed PROTO, pKey:PTR BYTE                 ; returns value: 32-bit LCG seed
 
 ; ----- catalog.asm -----
 CatAdd          PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, secretSize:DWORD

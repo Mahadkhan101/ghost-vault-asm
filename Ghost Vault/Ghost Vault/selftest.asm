@@ -47,10 +47,10 @@ missingTest  BYTE "    LoadFile of a missing file returns ERR_FILE (1)",0
 err1Text     BYTE "Could not open or read the file",0   ; must match row 1
 err11Text    BYTE "Invalid input",0                     ; must match row 11
 unknownText  BYTE "Unknown error",0
-allRowsName  BYTE "    Error codes 0..11 all have a message",0
+allRowsName  BYTE "    Error codes 0..12 all have a message",0
 row1Name     BYTE "    Error text for code 1 is correct",0
-row11Name    BYTE "    Error text for code 11 (last row) is correct",0
-unknownName  BYTE "    Error codes 12 and FFFFFFFF give ",22h,"Unknown error",22h,0
+row11Name    BYTE "    Error text for code 11 is correct",0
+unknownName  BYTE "    Error codes 13 and FFFFFFFF give ",22h,"Unknown error",22h,0
 
 in0     BYTE "0"
 in7     BYTE "7"
@@ -75,7 +75,7 @@ pcColonName BYTE "    ParseChoice(",22h,":",22h,") = invalid",0
 ; ----- S2.1: BMP checks (T7) -----
 ; Test pictures are built in memory by MakeTestBmp, so the test
 ; does not depend on files or on the working folder.
-TEST_BMP_MAX = 256                            ; biggest test picture: 54 + 24*3 = 126 bytes
+TEST_BMP_MAX = 4096                           ; biggest test picture: 54 + 24*100 = 2454 bytes
 testBmp      BYTE TEST_BMP_MAX DUP(0)
 testBmpSize  DWORD 0                          ; file size from MakeTestBmp
 t7w1Name     BYTE "T7  width 1, 24-bit, height 3 accepted",0
@@ -187,6 +187,89 @@ t4Len15Name  BYTE "T4  CTR twice gives the original, length 15",0
 t4Len16Name  BYTE "T4  CTR twice gives the original, length 16",0
 t4Len17Name  BYTE "T4  CTR twice gives the original, length 17",0
 t4Len1000Name BYTE "T4  CTR twice gives the original, length 1000",0
+
+; ----- S3.2: embed and extract (T8) -----
+t8Text       BYTE "Ghost-Vault test!"              ; 17 bytes = 136 carriers
+T8_LEN = LENGTHOF t8Text
+t8Back       BYTE 32 DUP(0)
+t8Two        BYTE "AB"
+beforePtr    DWORD 0                              ; copy of the picture before hiding
+t8OkName     BYTE "    EmbedBytes of 17 bytes into a 7 x 10 picture returns OK",0
+t8Name       BYTE "T8  hidden text read back is identical",0
+t8LowName    BYTE "T8  only the lowest bit of changed bytes differs",0
+t8SomeName   BYTE "    some carrier bytes really changed",0
+t8StartName  BYTE "    hide ",22h,"AB",22h," from carrier 150, read back from 150",0
+bit1Name     BYTE "    EmbedBit(5, 1) then ExtractBit(5) = 1",0
+bit0Name     BYTE "    EmbedBit(5, 0) then ExtractBit(5) = 0",0
+roomName     BYTE "    EmbedBytes past the last carrier returns ERR_TOO_BIG (4)",0
+
+; ----- S3.3: hide in a copy, headers and padding safe (T12) -----
+; The S-box (256 bytes that look random) is used as the secret data.
+outPtr       DWORD 0                              ; picture made by HideInCopy
+t12Back      BYTE 256 DUP(0)
+t12OkName5   BYTE "    width 5 x 100: hide 131 bytes (= capacity) returns OK",0
+t12HdrName5  BYTE "T12 width 5: header bytes 0..53 unchanged",0
+t12PadName5  BYTE "T12 width 5: all 100 padding bytes unchanged",0
+t12CovName5  BYTE "    width 5: the cover buffer itself is unchanged",0
+t12BackName5 BYTE "    width 5: data read back from carrier 448 is identical",0
+t12LowName5  BYTE "    width 5: only bit 0 differs between cover and output",0
+t12BigName5  BYTE "T12 width 5: hiding 132 bytes is refused with error 4",0
+t12NoOutName BYTE "    no output buffer is made when hiding is refused",0
+t12OkName7   BYTE "    width 7 x 100: hide 206 bytes (= capacity) returns OK",0
+t12HdrName7  BYTE "T12 width 7: header bytes 0..53 unchanged",0
+t12PadName7  BYTE "T12 width 7: all 300 padding bytes unchanged",0
+t12CovName7  BYTE "    width 7: the cover buffer itself is unchanged",0
+t12BackName7 BYTE "    width 7: data read back from carrier 448 is identical",0
+t12LowName7  BYTE "    width 7: only bit 0 differs between cover and output",0
+t12BigName7  BYTE "T12 width 7: hiding 207 bytes is refused with error 4",0
+
+; ----- S4.2: changed bytes, MSE, PSNR (T11) -----
+mseValue     REAL8 0.0
+psnrValue    REAL8 0.0
+t11SameCnt   BYTE "    identical: CountChanged = 0",0
+t11SameName  BYTE "T11 identical pictures are reported as identical (MSE = 0)",0
+t11PadName   BYTE "    a changed padding byte is not counted (still identical)",0
+t11HalfCnt   BYTE "    half differ by 1: CountChanged = 75 of 150",0
+t11HalfMse   BYTE "T11 half differ by 1: MSE * 10000 = 5000 (MSE 0.5)",0
+t11HalfPsnr  BYTE "T11 half differ by 1: PSNR * 100 = 5114 (51.14 dB)",0
+t11AllCnt    BYTE "    all differ by 1: CountChanged = 150",0
+t11AllMse    BYTE "T11 all differ by 1: MSE * 10000 = 10000 (MSE 1.0)",0
+t11AllPsnr   BYTE "T11 all differ by 1: PSNR * 100 = 4813 (48.13 dB)",0
+t11OneMse    BYTE "    one byte differs by 12: MSE * 10000 = 9600 (144 / 150)",0
+t11OnePsnr   BYTE "    one byte differs by 12: PSNR * 100 = 4831 (48.31 dB)",0
+t11NotSame   BYTE "    ComputePsnr says ",22h,"not identical",22h," when MSE > 0",0
+
+; ----- S4.3: random salt and nonce -----
+salt1        BYTE 16 DUP(0)
+nonce1       BYTE 8 DUP(0)
+salt2        BYTE 16 DUP(0)
+nonce2       BYTE 8 DUP(0)
+saltText     BYTE "    salt  = ",0
+nonceText    BYTE "    nonce = ",0
+saltDiffName BYTE "    two calls of MakeSaltNonce give different salts",0
+nonceDiffName BYTE "    two calls of MakeSaltNonce give different nonces",0
+
+; ----- S5.1: KDF v1 and position seed -----
+; Expected values come from a throwaway Python version of the same
+; spec (its AES was first checked against the FIPS-197 vector).
+kdfPass1     BYTE "correct horse"
+kdfPass2     BYTE "correct horsf"                 ; last letter changed
+KDF_PASS_LEN = LENGTHOF kdfPass1
+kdfSaltA     BYTE 000h,001h,002h,003h,004h,005h,006h,007h,008h,009h,00Ah,00Bh,00Ch,00Dh,00Eh,00Fh
+kdfSaltB     BYTE 000h,001h,002h,003h,004h,005h,006h,007h,008h,009h,00Ah,00Bh,00Ch,00Dh,00Eh,010h
+kdfExpected  BYTE 0B7h,089h,0B4h,016h,0B6h,03Ch,083h,050h,079h,06Eh,0AAh,0A3h,048h,04Fh,093h,0F1h
+kdfEmptyExp  BYTE 0B7h,00Ah,0AAh,0D4h,03Fh,0F9h,0C3h,091h,014h,04Ah,0E9h,063h,075h,0B1h,03Ah,064h
+key1         BYTE 16 DUP(0)
+key1Again    BYTE 16 DUP(0)
+key2         BYTE 16 DUP(0)
+key3         BYTE 16 DUP(0)
+kdfValName   BYTE "    KdfDerive(",22h,"correct horse",22h,", 00..0F) = b789b416b63c8350796eaaa3484f93f1",0
+kdfSameName  BYTE "    same password and salt give the same key",0
+kdfSaltName  BYTE "    different salt (last byte 10) gives a different key",0
+kdfPassName  BYTE "    different password (",22h,"correct horsf",22h,") gives a different key",0
+kdfEmptyName BYTE "    empty password, salt 00..0F = b70aaad43ff9c391144ae96375b13a64",0
+seedName     BYTE "    DerivePositionSeed(key above) = 57CB3F4F",0
+keyText      BYTE "    key   = ",0
 
 .code
 
@@ -780,6 +863,332 @@ FillLoop:
 TestCtrTwice ENDP
 
 ; ------------------------------------------------------------
+; LowBitsOnly: compare two buffers of len bytes.
+; Returns: EAX = 1 if every difference is in bit 0 only
+;          ((a XOR b) AND 0FEh = 0 for every byte), else 0.
+;          ECX = how many bytes differ.
+; ------------------------------------------------------------
+LowBitsOnly PROC USES ebx edx esi edi, pA:PTR BYTE, pB:PTR BYTE, len:DWORD
+    mov  esi, pA
+    mov  edi, pB
+    mov  ebx, 0                         ; EBX = index
+    mov  ecx, 0                         ; ECX = bytes that differ
+    mov  edx, 1                         ; EDX = 1 while all is fine
+CompareLoop:
+    cmp  ebx, len
+    jae  Finished
+    mov  al, [esi + ebx]
+    xor  al, [edi + ebx]                ; bits that differ
+    jz   NextByte                       ; no difference
+    inc  ecx
+    test al, 0FEh                       ; any bit other than bit 0?
+    jz   NextByte
+    mov  edx, 0
+NextByte:
+    inc  ebx
+    jmp  CompareLoop
+Finished:
+    mov  eax, edx
+    ret
+LowBitsOnly ENDP
+
+; ------------------------------------------------------------
+; TestEmbed (S3.2, T8): hide a short text in a 7 x 10 picture
+; (in memory), read it back, and check only bit 0 changed.
+; ------------------------------------------------------------
+TestEmbed PROC USES ecx
+    INVOKE MakeTestBmp, 7, 10, 24, 0    ; N = 210 carriers, 3 padding bytes per row
+    INVOKE MakeOutputCopy, ADDR testBmp, testBmpSize, ADDR beforePtr
+
+    ; single bits
+    INVOKE EmbedBit, ADDR testBmp, 5, 1
+    INVOKE ExtractBit, ADDR testBmp, 5
+    INVOKE CheckEqual32, ADDR bit1Name, eax, 1
+    INVOKE EmbedBit, ADDR testBmp, 5, 0
+    INVOKE ExtractBit, ADDR testBmp, 5
+    INVOKE CheckEqual32, ADDR bit0Name, eax, 0
+
+    ; the text, from carrier 0
+    INVOKE EmbedBytes, ADDR testBmp, 0, ADDR t8Text, T8_LEN
+    INVOKE CheckEqual32, ADDR t8OkName, eax, ERR_OK
+    INVOKE ExtractBytes, ADDR testBmp, 0, ADDR t8Back, T8_LEN
+    INVOKE CheckBytes, ADDR t8Name, ADDR t8Back, ADDR t8Text, T8_LEN
+
+    ; "AB" from carrier 150 (needs carriers 150..165)
+    INVOKE EmbedBytes, ADDR testBmp, 150, ADDR t8Two, 2
+    INVOKE ExtractBytes, ADDR testBmp, 150, ADDR t8Back, 2
+    INVOKE CheckBytes, ADDR t8StartName, ADDR t8Back, ADDR t8Two, 2
+
+    ; compare the whole file with the copy made before hiding
+    INVOKE LowBitsOnly, beforePtr, ADDR testBmp, testBmpSize
+    INVOKE ReportResult, ADDR t8LowName, eax
+    mov  eax, 0
+    cmp  ecx, 0
+    je   NoneChanged
+    mov  eax, 1
+NoneChanged:
+    INVOKE ReportResult, ADDR t8SomeName, eax
+
+    ; 27 bytes = 216 carriers, but the picture has only 210
+    INVOKE EmbedBytes, ADDR testBmp, 0, ADDR t8Back, 27
+    INVOKE CheckEqual32, ADDR roomName, eax, ERR_TOO_BIG
+
+    INVOKE FreeBuf, beforePtr
+    ret
+TestEmbed ENDP
+
+; ------------------------------------------------------------
+; PaddingSame: are the row padding bytes of two pictures with the
+; same width and height identical?  Padding of a row = the bytes
+; from width*3 up to stride-1.
+; Receives: pA, pB (width, height and bfOffBits are read from pA)
+; Returns:  EAX = 1 if all padding bytes are equal, else 0
+; ------------------------------------------------------------
+PaddingSame PROC USES ebx ecx edx esi edi, pA:PTR BYTE, pB:PTR BYTE
+    LOCAL rowBytes:DWORD, stride:DWORD, rowsLeft:DWORD
+    mov  esi, pA
+    add  esi, BMP_INFO_START
+    mov  eax, (BMPINFOHDR PTR [esi]).biWidth
+    INVOKE GetStride, eax
+    mov  stride, eax
+    mov  eax, (BMPINFOHDR PTR [esi]).biWidth
+    imul eax, eax, 3
+    mov  rowBytes, eax
+    mov  eax, (BMPINFOHDR PTR [esi]).biHeight
+    mov  rowsLeft, eax
+
+    mov  esi, pA
+    mov  ebx, (BMPFILEHDR PTR [esi]).bfOffBits  ; EBX = offset of the row start
+RowLoop:
+    cmp  rowsLeft, 0
+    je   AllSame
+    mov  ecx, rowBytes                  ; ECX = first padding byte in the row
+PadLoop:
+    cmp  ecx, stride
+    jae  NextRow
+    mov  edx, ebx
+    add  edx, ecx                       ; EDX = file offset of this padding byte
+    mov  esi, pA
+    mov  edi, pB
+    mov  al, [esi + edx]
+    cmp  al, [edi + edx]
+    jne  Different
+    inc  ecx
+    jmp  PadLoop
+NextRow:
+    add  ebx, stride
+    dec  rowsLeft
+    jmp  RowLoop
+AllSame:
+    mov  eax, 1
+    ret
+Different:
+    mov  eax, 0
+    ret
+PaddingSame ENDP
+
+; ------------------------------------------------------------
+; HideCheck (T12 helper): make a width x 100 picture, hide len
+; bytes with HideInCopy, and check headers, padding, cover and
+; the data read back. Then check that len+1 bytes is refused.
+; Receives: imgWidth, len (= capacity), and the 7 test names
+; ------------------------------------------------------------
+HideCheck PROC USES ecx, imgWidth:DWORD, len:DWORD, pOkName:PTR BYTE, pHdrName:PTR BYTE,
+               pPadName:PTR BYTE, pCovName:PTR BYTE, pBackName:PTR BYTE, pLowName:PTR BYTE, pBigName:PTR BYTE
+    INVOKE MakeTestBmp, imgWidth, 100, 24, 0
+    INVOKE MakeOutputCopy, ADDR testBmp, testBmpSize, ADDR beforePtr
+
+    INVOKE HideInCopy, ADDR testBmp, testBmpSize, ADDR sbox, len, ADDR outPtr
+    INVOKE CheckEqual32, pOkName, eax, ERR_OK
+    cmp  outPtr, 0
+    je   NoOutput                       ; nothing to compare
+
+    INVOKE CheckBytes, pHdrName, outPtr, ADDR testBmp, BMP_MIN_SIZE
+    INVOKE PaddingSame, outPtr, ADDR testBmp
+    INVOKE ReportResult, pPadName, eax
+    INVOKE CheckBytes, pCovName, ADDR testBmp, beforePtr, testBmpSize
+    INVOKE ExtractBytes, outPtr, HEADER_BITS, ADDR t12Back, len
+    INVOKE CheckBytes, pBackName, ADDR t12Back, ADDR sbox, len
+    INVOKE LowBitsOnly, ADDR testBmp, outPtr, testBmpSize
+    INVOKE ReportResult, pLowName, eax
+    INVOKE FreeBuf, outPtr
+NoOutput:
+
+    ; one byte more than the capacity
+    mov  ecx, len
+    inc  ecx
+    INVOKE HideInCopy, ADDR testBmp, testBmpSize, ADDR sbox, ecx, ADDR outPtr
+    INVOKE CheckEqual32, pBigName, eax, ERR_TOO_BIG
+    INVOKE CheckEqual32, ADDR t12NoOutName, outPtr, 0
+    INVOKE FreeBuf, beforePtr
+    ret
+HideCheck ENDP
+
+; ------------------------------------------------------------
+; TestHideCopy (S3.3, T12): width 5 (1 padding byte per row) and
+; width 7 (3 padding bytes per row), 100 rows each.
+;   width 5: N = 1500, capacity (1500-448)/8 = 131
+;   width 7: N = 2100, capacity (2100-448)/8 = 206
+; ------------------------------------------------------------
+TestHideCopy PROC
+    INVOKE HideCheck, 5, 131, ADDR t12OkName5, ADDR t12HdrName5, ADDR t12PadName5,
+           ADDR t12CovName5, ADDR t12BackName5, ADDR t12LowName5, ADDR t12BigName5
+    INVOKE HideCheck, 7, 206, ADDR t12OkName7, ADDR t12HdrName7, ADDR t12PadName7,
+           ADDR t12CovName7, ADDR t12BackName7, ADDR t12LowName7, ADDR t12BigName7
+    ret
+TestHideCopy ENDP
+
+; ------------------------------------------------------------
+; FlipCarriers: XOR bit 0 of carriers first, first+2, first+4, ...
+; (step 2) or every carrier (step 1) in the picture at pBmp.
+; Each flipped byte then differs from the original by exactly 1.
+; Receives: pBmp, first, stepSize
+; ------------------------------------------------------------
+FlipCarriers PROC USES eax ebx ecx esi, pBmp:PTR BYTE, first:DWORD, stepSize:DWORD
+    INVOKE GetCarrierCount, pBmp
+    mov  ecx, eax                       ; ECX = N
+    mov  ebx, first                     ; EBX = carrier number
+FlipLoop:
+    cmp  ebx, ecx
+    jae  Done
+    INVOKE CarrierOffset, pBmp, ebx
+    mov  esi, pBmp
+    xor  BYTE PTR [esi + eax], 1        ; change by exactly 1
+    add  ebx, stepSize
+    jmp  FlipLoop
+Done:
+    ret
+FlipCarriers ENDP
+
+; ------------------------------------------------------------
+; TestReport (S4.2, T11): picture A = 5 x 10 test picture
+; (N = 150, 1 padding byte per row), picture B = a copy we change.
+; ------------------------------------------------------------
+TestReport PROC USES esi
+    INVOKE MakeTestBmp, 5, 10, 24, 0
+    INVOKE MakeOutputCopy, ADDR testBmp, testBmpSize, ADDR beforePtr
+    mov  esi, beforePtr                 ; ESI = picture B
+
+    ; identical
+    INVOKE CountChanged, ADDR testBmp, esi
+    INVOKE CheckEqual32, ADDR t11SameCnt, eax, 0
+    INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
+    INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
+    INVOKE CheckEqual32, ADDR t11SameName, eax, 1
+
+    ; change a padding byte (row 0, byte 15): must not count
+    xor  BYTE PTR [esi + BMP_MIN_SIZE + 15], 0FFh
+    INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
+    INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
+    INVOKE CheckEqual32, ADDR t11PadName, eax, 1
+
+    ; half of the carriers differ by 1 (carriers 0, 2, 4, ...)
+    INVOKE FlipCarriers, esi, 0, 2
+    INVOKE CountChanged, ADDR testBmp, esi
+    INVOKE CheckEqual32, ADDR t11HalfCnt, eax, 75
+    INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
+    INVOKE RoundScaled, ADDR mseValue, 10000
+    INVOKE CheckEqual32, ADDR t11HalfMse, eax, 5000
+    INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
+    INVOKE CheckEqual32, ADDR t11NotSame, eax, 0
+    INVOKE RoundScaled, ADDR psnrValue, 100
+    INVOKE CheckEqual32, ADDR t11HalfPsnr, eax, 5114
+
+    ; now the other half too: all carriers differ by 1
+    INVOKE FlipCarriers, esi, 1, 2
+    INVOKE CountChanged, ADDR testBmp, esi
+    INVOKE CheckEqual32, ADDR t11AllCnt, eax, 150
+    INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
+    INVOKE RoundScaled, ADDR mseValue, 10000
+    INVOKE CheckEqual32, ADDR t11AllMse, eax, 10000
+    INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
+    INVOKE RoundScaled, ADDR psnrValue, 100
+    INVOKE CheckEqual32, ADDR t11AllPsnr, eax, 4813
+
+    ; undo all flips, then make carrier 0 bigger by 12 (squared: 144)
+    INVOKE FlipCarriers, esi, 0, 1
+    add  BYTE PTR [esi + BMP_MIN_SIZE], 12   ; carrier 0 is the first pixel byte
+    INVOKE ComputeMse, ADDR testBmp, esi, ADDR mseValue
+    INVOKE RoundScaled, ADDR mseValue, 10000
+    INVOKE CheckEqual32, ADDR t11OneMse, eax, 9600
+    INVOKE ComputePsnr, ADDR mseValue, ADDR psnrValue
+    INVOKE RoundScaled, ADDR psnrValue, 100
+    INVOKE CheckEqual32, ADDR t11OnePsnr, eax, 4831
+
+    INVOKE FreeBuf, beforePtr
+    ret
+TestReport ENDP
+
+; ------------------------------------------------------------
+; BytesDiffer: EAX = 1 if the two buffers differ somewhere, else 0.
+; Receives: pA, pB, len
+; ------------------------------------------------------------
+BytesDiffer PROC USES ecx esi edi, pA:PTR BYTE, pB:PTR BYTE, len:DWORD
+    mov  esi, pA
+    mov  edi, pB
+    mov  ecx, len
+    cld
+    repe cmpsb
+    mov  eax, 0                         ; MOV does not change the flags
+    je   Done                           ; all equal
+    mov  eax, 1
+Done:
+    ret
+BytesDiffer ENDP
+
+; ------------------------------------------------------------
+; TestRandom (S4.3): two calls must give different bytes.
+; The first salt and nonce are printed so you can see they change
+; from one run to the next.
+; ------------------------------------------------------------
+TestRandom PROC
+    INVOKE MakeSaltNonce, ADDR salt1, ADDR nonce1
+    INVOKE MakeSaltNonce, ADDR salt2, ADDR nonce2
+    INVOKE PrintText, ADDR saltText
+    INVOKE PrintHexBytes, ADDR salt1, 16
+    INVOKE PrintCrlf
+    INVOKE PrintText, ADDR nonceText
+    INVOKE PrintHexBytes, ADDR nonce1, 8
+    INVOKE PrintCrlf
+    INVOKE BytesDiffer, ADDR salt1, ADDR salt2, 16
+    INVOKE ReportResult, ADDR saltDiffName, eax
+    INVOKE BytesDiffer, ADDR nonce1, ADDR nonce2, 8
+    INVOKE ReportResult, ADDR nonceDiffName, eax
+    ret
+TestRandom ENDP
+
+; ------------------------------------------------------------
+; TestKdf (S5.1): KDF v1 and the position seed.
+; ------------------------------------------------------------
+TestKdf PROC
+    INVOKE KdfDerive, ADDR kdfPass1, KDF_PASS_LEN, ADDR kdfSaltA, ADDR key1
+    INVOKE CheckBytes, ADDR kdfValName, ADDR key1, ADDR kdfExpected, 16
+IF DEBUG
+    INVOKE PrintText, ADDR keyText      ; show the derived key (debug builds only)
+    INVOKE PrintHexBytes, ADDR key1, 16
+    INVOKE PrintCrlf
+ENDIF
+
+    INVOKE KdfDerive, ADDR kdfPass1, KDF_PASS_LEN, ADDR kdfSaltA, ADDR key1Again
+    INVOKE CheckBytes, ADDR kdfSameName, ADDR key1Again, ADDR key1, 16
+
+    INVOKE KdfDerive, ADDR kdfPass1, KDF_PASS_LEN, ADDR kdfSaltB, ADDR key2
+    INVOKE BytesDiffer, ADDR key1, ADDR key2, 16
+    INVOKE ReportResult, ADDR kdfSaltName, eax
+
+    INVOKE KdfDerive, ADDR kdfPass2, KDF_PASS_LEN, ADDR kdfSaltA, ADDR key3
+    INVOKE BytesDiffer, ADDR key1, ADDR key3, 16
+    INVOKE ReportResult, ADDR kdfPassName, eax
+
+    INVOKE KdfDerive, ADDR kdfPass1, 0, ADDR kdfSaltA, ADDR key3
+    INVOKE CheckBytes, ADDR kdfEmptyName, ADDR key3, ADDR kdfEmptyExp, 16
+
+    INVOKE DerivePositionSeed, ADDR kdfExpected
+    INVOKE CheckEqual32, ADDR seedName, eax, 57CB3F4Fh
+    ret
+TestKdf ENDP
+
+; ------------------------------------------------------------
 ; RunAllTests: run every test and print a summary.
 ; Returns: EAX = number of failed tests (0 = all passed)
 ; ------------------------------------------------------------
@@ -799,6 +1208,11 @@ RunAllTests PROC
     INVOKE TestAesBlock                 ; S3.1 (T1)
     INVOKE TestCtr                      ; S4.1 (T3)
     INVOKE TestCtrTwice                 ; S4.1 (T4)
+    INVOKE TestEmbed                    ; S3.2 (T8)
+    INVOKE TestHideCopy                 ; S3.3 (T12)
+    INVOKE TestReport                   ; S4.2 (T11)
+    INVOKE TestRandom                   ; S4.3
+    INVOKE TestKdf                      ; S5.1
 
     ; summary line: "Passed: N   Failed: M"
     INVOKE PrintText, ADDR sumText1

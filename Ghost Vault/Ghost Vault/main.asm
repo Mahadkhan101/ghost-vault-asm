@@ -11,6 +11,9 @@
 ;                              exit code 0 = OK, otherwise the error code
 ;   GhostVault.exe /info <bmp> same as menu choice 3 (picture info),
 ;                              exit code 0 = OK, otherwise the error code
+;   GhostVault.exe /compare <bmp1> <bmp2>
+;                              same as menu choice 4 (changed bytes, MSE, PSNR),
+;                              exit code 0 = OK, otherwise the error code
 ; ============================================================
 
 INCLUDE ghost.inc
@@ -39,7 +42,8 @@ byeMsg    BYTE "Goodbye.",0
 hideMsg     BYTE "Hide: not built yet",0
 extractMsg  BYTE "Extract: not built yet",0
 pathPrompt  BYTE "BMP file path: ",0
-compareMsg  BYTE "Compare pictures: not built yet",0
+firstPrompt  BYTE "First BMP path (original): ",0
+secondPrompt BYTE "Second BMP path (with hidden data): ",0
 catalogMsg  BYTE "Catalog: not built yet",0
 helpMsg     BYTE "Help: not built yet",0
 
@@ -51,13 +55,16 @@ cmdPos      DWORD 0                   ; where the rest of the command line start
 selfTestOpt BYTE "/selftest",0
 copyOpt     BYTE "/copy",0
 infoOpt     BYTE "/info",0
+compareOpt  BYTE "/compare",0
 srcPath     BYTE PATH_SIZE DUP(0)     ; /copy source file
 dstPath     BYTE PATH_SIZE DUP(0)     ; /copy destination file
 pathBuf     BYTE PATH_SIZE DUP(0)     ; a path typed in the menu
+pathBuf2    BYTE PATH_SIZE DUP(0)     ; a second path typed in the menu
 usageMsg    BYTE "Usage: GhostVault.exe                      (menu)",0Dh,0Ah
             BYTE "       GhostVault.exe /selftest            (run all self-tests)",0Dh,0Ah
             BYTE "       GhostVault.exe /copy <source> <dest> (copy a file)",0Dh,0Ah
             BYTE "       GhostVault.exe /info <bmp>          (picture info)",0Dh,0Ah
+            BYTE "       GhostVault.exe /compare <bmp1> <bmp2> (compare pictures)",0Dh,0Ah
             BYTE "Put a path in double quotes if it has spaces.",0Dh,0Ah,0
 
 ; Messages for /copy
@@ -75,6 +82,7 @@ menuTable DWORD DoHide, DoExtract, DoInfo, DoCompare, DoCatalog, DoSelfTest, DoH
 ; With no option, show the menu again and again until the user picks 0.
 ; ------------------------------------------------------------
 main PROC
+    INVOKE InitRandom                           ; seed the random numbers once
     INVOKE GetCommandLine                       ; EAX = whole command line
     INVOKE NextArg, eax, ADDR argBuf, PATH_SIZE ; skip the program name
     cmp  eax, 0
@@ -90,6 +98,8 @@ main PROC
     je   CopyMode
     INVOKE Str_compare, ADDR argBuf, ADDR infoOpt
     je   InfoMode
+    INVOKE Str_compare, ADDR argBuf, ADDR compareOpt
+    je   CompareMode
 ShowUsage:                                      ; unknown option or missing path
     INVOKE PrintText, ADDR usageMsg
     INVOKE ExitProcess, 1
@@ -115,6 +125,21 @@ InfoMode:
     INVOKE ShowError, ebx                       ; "Error N: message"
 InfoExit:
     INVOKE ExitProcess, ebx                     ; exit code = error code (0 = OK)
+
+CompareMode:
+    INVOKE NextArg, cmdPos, ADDR srcPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage                              ; no first file
+    INVOKE NextArg, eax, ADDR dstPath, PATH_SIZE
+    cmp  eax, 0
+    je   ShowUsage                              ; no second file
+    INVOKE ShowCompare, ADDR srcPath, ADDR dstPath
+    mov  ebx, eax
+    cmp  ebx, ERR_OK
+    je   CompareExit
+    INVOKE ShowError, ebx
+CompareExit:
+    INVOKE ExitProcess, ebx
 
 SelfTestMode:
     INVOKE RunAllTests                          ; EAX = number of failed tests
@@ -264,10 +289,22 @@ Done:
     ret
 DoInfo ENDP
 
-DoCompare PROC USES edx
-    mov  edx, OFFSET compareMsg
+; ------------------------------------------------------------
+; DoCompare (menu choice 4, S4.2): ask for two BMP paths and show
+; changed bytes, MSE and PSNR.
+; ------------------------------------------------------------
+DoCompare PROC USES eax edx
+    mov  edx, OFFSET firstPrompt
     call WriteString
-    call Crlf
+    INVOKE ReadPath, ADDR pathBuf
+    mov  edx, OFFSET secondPrompt
+    call WriteString
+    INVOKE ReadPath, ADDR pathBuf2
+    INVOKE ShowCompare, ADDR pathBuf, ADDR pathBuf2 ; EAX = error code
+    cmp  eax, ERR_OK
+    je   Done
+    INVOKE ShowError, eax
+Done:
     ret
 DoCompare ENDP
 

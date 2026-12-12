@@ -33,6 +33,15 @@
     <MASM Include="aes.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="stego.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+    <MASM Include="report.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+    <MASM Include="kdf.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc">

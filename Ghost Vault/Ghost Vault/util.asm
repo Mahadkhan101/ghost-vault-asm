@@ -1,6 +1,7 @@
 ; ============================================================
 ; util.asm - helper procedures
-;   Printing:     PrintText, PrintCrlf, PrintHex32, PrintDec32, PrintHexBytes
+;   Printing:     PrintText, PrintCrlf, PrintHex32, PrintDec32, PrintHexBytes,
+;                 PrintFixed (with RoundScaled, uses the FPU)
 ;   Command line: NextArg
 ;   S1.3: LoadFile, SaveFile, FreeBuf
 ;   S1.4: ShowError (error message table)
@@ -39,11 +40,14 @@ errTable LABEL BYTE
     ERRROW "Cancelled by user (ESC)"                            ; 9  ERR_CANCELLED
     ERRROW "Catalog is full"                                    ; 10 ERR_CATALOG_FULL
     ERRROW "Invalid input"                                      ; 11 ERR_INPUT
+    ERRROW "The two pictures do not have the same width and height" ; 12 ERR_SIZE_MISMATCH
 unknownErrText BYTE "Unknown error",0
 errorWord      BYTE "Error ",0
 colonText      BYTE ": ",0
 
 crlfText  BYTE 0Dh,0Ah,0
+pointText BYTE ".",0
+zeroText  BYTE "0",0
 hexDigits BYTE "0123456789ABCDEF"
 hexText   BYTE 9 DUP(0)             ; 8 hex digits + zero byte
 decText   BYTE 11 DUP(0)            ; up to 10 decimal digits + zero byte
@@ -122,6 +126,64 @@ ByteLoop:
 Done:
     ret
 PrintHexBytes ENDP
+
+; ------------------------------------------------------------
+; RoundScaled: multiply a REAL8 by scale and round to the nearest
+; whole number with the FPU (FISTP rounds to nearest by default).
+; Example: 51.1411 with scale 100 -> 5114.
+; Receives: pReal, scale (the result must fit in 32 bits)
+; Returns:  EAX = the rounded value
+; ------------------------------------------------------------
+RoundScaled PROC USES esi, pReal:PTR REAL8, scale:DWORD
+    LOCAL result:DWORD
+    mov  esi, pReal
+    fld  REAL8 PTR [esi]                ; ST(0) = value
+    fimul scale                         ; ST(0) = value * scale
+    fistp result                        ; round, store as integer, pop
+    mov  eax, result
+    ret
+RoundScaled ENDP
+
+; ------------------------------------------------------------
+; PrintFixed: print a positive REAL8 with a fixed number of digits
+; after the decimal point, e.g. 51.14 or 0.5000.
+;   scaled = round(value * 10^decimals)
+;   print scaled / 10^decimals, ".", then the remainder with
+;   leading zeros so it always has "decimals" digits.
+; Receives: pReal, decimals (1..9)
+; ------------------------------------------------------------
+PrintFixed PROC USES eax ebx ecx edx, pReal:PTR REAL8, decimals:DWORD
+    ; EBX = 10^decimals
+    mov  ebx, 1
+    mov  ecx, decimals
+PowerLoop:
+    imul ebx, ebx, 10
+    loop PowerLoop
+
+    INVOKE RoundScaled, pReal, ebx      ; EAX = value * 10^decimals
+    mov  edx, 0                         ; clear EDX before DIV
+    div  ebx                            ; EAX = whole part, EDX = fraction digits
+    INVOKE PrintDec32, eax
+    INVOKE PrintText, ADDR pointText
+
+    ; leading zeros: while fraction < 10^(digits left - 1), print "0"
+    mov  eax, ebx                       ; EAX = divisor, starts at 10^decimals
+LeadingZeros:
+    push edx
+    mov  edx, 0
+    mov  ecx, 10
+    div  ecx                            ; divisor = divisor / 10
+    pop  edx
+    cmp  eax, 1
+    jbe  ZerosDone                      ; last digit: PrintDec32 prints it
+    cmp  edx, eax
+    jae  ZerosDone                      ; fraction already has enough digits
+    INVOKE PrintText, ADDR zeroText
+    jmp  LeadingZeros
+ZerosDone:
+    INVOKE PrintDec32, edx
+    ret
+PrintFixed ENDP
 
 ; ------------------------------------------------------------
 ; PrintDec32: print an unsigned 32-bit value in decimal.

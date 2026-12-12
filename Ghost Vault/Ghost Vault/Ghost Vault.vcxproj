@@ -158,6 +158,9 @@
     <MASM Include="selftest.asm" />
     <MASM Include="bmp.asm" />
     <MASM Include="aes.asm" />
+    <MASM Include="stego.asm" />
+    <MASM Include="report.asm" />
+    <MASM Include="kdf.asm" />
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc" />

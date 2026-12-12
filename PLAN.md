@@ -69,11 +69,11 @@ How to use this file (both of us):
   - Do: aes.asm part 2: SubBytes, ShiftRows, MixColumns, AddRoundKey and AesEncryptBlock. If the result is wrong, print the state after every round and compare with the FIPS-197 Appendix B table.
   - Done when: T1 passes
   - Commit message: Add AES-128 block encryption
-- [ ] **S3.2**  (needs: S2.3)
+- [x] **S3.2**  (needs: S2.3)
   - Do: stego.asm: EmbedBit and ExtractBit using the carrier offset. EmbedBytes and ExtractBytes in plain order (no scatter yet).
   - Done when: T8 passes: a short text hidden and read back
   - Commit message: Add sequential LSB embed and extract
-- [ ] **S3.3**  (needs: S3.2)
+- [x] **S3.3**  (needs: S3.2)
   - Do: Make hiding write to a new file only. Never change BMP headers or padding.
   - Done when: T12 passes
   - Commit message: Write output as a copy; protect headers and padding
@@ -84,15 +84,15 @@ How to use this file (both of us):
 
 ## Day 4: Tuesday 8 December: report, random bytes and key derivation
 
-- [ ] **S4.2**  (needs: S3.3)
+- [x] **S4.2**  (needs: S3.3)
   - Do: report.asm: CountChanged, ComputeMse and ComputePsnr with the FPU. Menu choice 4 compares two pictures.
   - Done when: T11 passes (identical shows "identical")
   - Commit message: Add MSE and PSNR report
-- [ ] **S4.3**  (needs: S1.1)
+- [x] **S4.3**  (needs: S1.1)
   - Do: kdf.asm: MakeSaltNonce using Randomize and RandomRange (seed with the clock). Print the bytes in hex to see that they change each run.
   - Done when: Salt and nonce differ on every run
   - Commit message: Add random salt and nonce
-- [ ] **S5.1**  (needs: S3.1)
+- [x] **S5.1**  (needs: S3.1)
   - Do: KdfDerive v1 as described in 5.3 F, plus the position-seed derivation. Print the key in hex (inside IF DEBUG only).
   - Done when: Same password and salt give the same key; a different salt gives a different key
   - Commit message: Add KDF v1

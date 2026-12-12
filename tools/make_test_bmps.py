@@ -10,6 +10,9 @@
 #   compressed.bmp  compression = 1                 -> error 3
 #   topdown.bmp     negative height                 -> error 3
 #   truncated.bmp   last pixel byte cut off         -> error 2
+# For menu choice 4 (compare), copies of big.bmp:
+#   big_half.bmp    every 2nd carrier changed by 1  -> MSE 0.5, PSNR 51.14 dB
+#   big_all.bmp     every carrier changed by 1      -> MSE 1.0, PSNR 48.13 dB
 
 import os
 import struct
@@ -47,6 +50,17 @@ def make_bmp(width, height, bits=24, compression=0, magic=b"BM", cut=0):
     return data
 
 
+def flip_carriers(data, width, height, step):
+    """Change bit 0 of carriers 0, step, 2*step, ... (padding is skipped)."""
+    data = bytearray(data)
+    stride = (width * 3 + 3) & 0xFFFFFFFC
+    row_bytes = width * 3
+    for i in range(0, row_bytes * height, step):
+        offset = 54 + (i // row_bytes) * stride + (i % row_bytes)
+        data[offset] ^= 1
+    return bytes(data)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     files = {
@@ -55,6 +69,8 @@ def main():
         "w7.bmp": make_bmp(7, 3),
         "w8.bmp": make_bmp(8, 3),
         "big.bmp": make_bmp(64, 48),
+        "big_half.bmp": flip_carriers(make_bmp(64, 48), 64, 48, 2),
+        "big_all.bmp": flip_carriers(make_bmp(64, 48), 64, 48, 1),
         "not_bm.bmp": make_bmp(5, 3, magic=b"BX"),
         "bits8.bmp": make_bmp(5, 3, bits=8),
         "compressed.bmp": make_bmp(5, 3, compression=1),
