@@ -662,7 +662,7 @@ CatalogHide ENDP
 ; type is on the safe list (OpenIfSafe); otherwise only its path is
 ; printed, so a hidden .exe or .bat never runs by itself.
 ; ------------------------------------------------------------
-DoExtract PROC USES eax edx
+DoExtract PROC USES eax ebx edx
     INVOKE AskPath, ADDR stegoPrompt, ADDR pathBuf, PICK_OPEN_BMP
     cmp  eax, 0
     je   Done                           ; dialog cancelled: back to the menu
@@ -675,9 +675,10 @@ DoExtract PROC USES eax edx
     mov  progressOn, 1                  ; S8.1: bar, ESC and time (menu only)
     INVOKE ExtractFileTo, ADDR pathBuf, ADDR pathBuf2, ADDR passBuf, ADDR pathBuf3
     mov  progressOn, 0
-    INVOKE ShowResult, eax
-    cmp  eax, ERR_OK
-    jne  Done
+    mov  ebx, eax                       ; keep the result: ShowResult changes EAX
+    INVOKE ShowResult, ebx
+    cmp  ebx, ERR_OK
+    jne  Done                           ; failed: open nothing
     INVOKE OpenIfSafe, ADDR pathBuf3    ; pathBuf3 = where the file was saved
 Done:
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX
