@@ -28,6 +28,9 @@ INCLUDE ghost.inc
 ; Procedures used only inside main.asm (written further down)
 CopyOneFile PROTO, pSrc:PTR BYTE, pDst:PTR BYTE
 ReadPath    PROTO, pBuf:PTR BYTE
+AskPath     PROTO, pLabel:PTR BYTE, pBuf:PTR BYTE, kind:DWORD
+OpenIfSafe  PROTO, pPath:PTR BYTE
+AskShowPictures PROTO
 ShowResult  PROTO, errCode:DWORD
 CatalogHide PROTO
 
@@ -50,19 +53,21 @@ promptMsg BYTE "Your choice: ",0
 badMsg    BYTE "Please enter a number from 0 to 7.",0
 byeMsg    BYTE "Goodbye.",0
 
-secretPrompt BYTE "Secret file path: ",0
-coverPrompt  BYTE "Cover BMP path: ",0
-outPrompt    BYTE "Output BMP path (a new file): ",0
-stegoPrompt  BYTE "BMP path with hidden data: ",0
-folderPrompt BYTE "Output folder (Enter = current folder): ",0
+; Path prompts: AskPath prints the label, then the browse hint.
+; The label is also the title of the dialog.
+secretPrompt BYTE "Secret file",0
+coverPrompt  BYTE "Cover BMP picture",0
+outPrompt    BYTE "Output BMP picture (a new file)",0
+stegoPrompt  BYTE "BMP picture with hidden data",0
+folderPrompt BYTE "Output folder (type . for the current folder)",0
 passPrompt   BYTE "Password: ",0
 againPrompt  BYTE "Password again: ",0
 noMatchMsg   BYTE "The passwords do not match.",0
 emptyPassMsg BYTE "The password must not be empty.",0
 doneMsg      BYTE "Done.",0
-pathPrompt  BYTE "BMP file path: ",0
-firstPrompt  BYTE "First BMP path (original): ",0
-secondPrompt BYTE "Second BMP path (with hidden data): ",0
+pathPrompt  BYTE "BMP picture",0
+firstPrompt  BYTE "First BMP picture (original)",0
+secondPrompt BYTE "Second BMP picture (with hidden data)",0
 ; Catalog (S7.3)
 catFileName  BYTE "vault.cat",0          ; in the current folder
 hideLen      DWORD 0                     ; from HideFile: payload size
@@ -76,6 +81,10 @@ labelUsedMsg BYTE "That label is already in the catalog. Please choose another."
 addedMsg     BYTE "Added to the catalog as: ",0
 notAddedMsg  BYTE "The picture was saved, but it was not added to the catalog.",0
 helpMsg     BYTE "Help: not built yet",0
+; Notepad message (menu 1)
+messageName  BYTE "message.txt",0        ; name stored for a Notepad message
+secretName   DWORD 0                     ; address of the name stored with the secret
+messageMade  DWORD 0                     ; 1 = pathBuf is our temp file: delete it at the end
 
 inputBuf  BYTE INPUT_SIZE+1 DUP(0)    ; text typed by the user (+1 for the zero byte)
 
@@ -239,6 +248,7 @@ TestsFailed:
     INVOKE ExitProcess, 1                       ; exit code 1 = a test failed
 
 StartMenu:                                      ; S7.2: load vault.cat once
+    INVOKE CoInitialize, NULL                   ; COM for the folder dialog (menu only)
     INVOKE CatLoad, ADDR catFileName            ; missing file = empty catalog
     cmp  eax, ERR_OK
     je   MenuLoop
@@ -350,6 +360,67 @@ Done:
 ReadPath ENDP
 
 ; ------------------------------------------------------------
+; AskPath: ask for one path. The user can type or paste a path
+; (the old way), or press Enter alone to choose it in a Windows
+; dialog:
+;   kind = PICK_OPEN_ANY / PICK_SECRET: Open dialog, all files
+;   kind = PICK_OPEN_BMP:               Open dialog, *.bmp
+;   kind = PICK_SAVE_BMP:               Save dialog, *.bmp
+;   kind = PICK_FOLDER:                 folder dialog
+; If the dialog is cancelled, we go back to the menu.
+; With kind = PICK_SECRET, typing N alone means "write a message
+; in Notepad" (EAX = 2, pBuf is not used).
+; Receives: pLabel (e.g. "Cover BMP picture", also the dialog title),
+;           pBuf (PATH_SIZE bytes, gets the path), kind
+; Returns:  EAX = 1 if pBuf holds a path, 0 if cancelled, 2 = N
+; ------------------------------------------------------------
+AskPath PROC USES esi, pLabel:PTR BYTE, pBuf:PTR BYTE, kind:DWORD
+    INVOKE PrintText, pLabel
+    cmp  kind, PICK_SECRET
+    jne  NormalHint
+    PRINT " - Press Enter to browse, N to write a message in Notepad, or type/paste a path: "
+    jmp  HintDone
+NormalHint:
+    PRINT " - Press Enter to browse, or type/paste a path: "
+HintDone:
+    INVOKE ReadPath, pBuf
+    mov  esi, pBuf
+    cmp  kind, PICK_SECRET
+    jne  NotNotepad
+    mov  al, [esi]                      ; exactly "N" or "n"?
+    or   al, 20h                        ; 'N' -> 'n'
+    cmp  al, 'n'
+    jne  NotNotepad
+    cmp  BYTE PTR [esi + 1], 0
+    jne  NotNotepad
+    mov  eax, 2                         ; 2 = write a message in Notepad
+    ret
+NotNotepad:
+    cmp  BYTE PTR [esi], 0
+    jne  GotPath                        ; something was typed: use it
+
+    cmp  kind, PICK_FOLDER              ; Enter alone: open a dialog
+    je   FolderDialog
+    INVOKE PickFile, pBuf, pLabel, kind
+    jmp  Picked
+FolderDialog:
+    INVOKE PickFolder, pBuf, pLabel
+Picked:
+    cmp  eax, 0
+    je   Cancelled
+    PRINT "    Chosen: "                ; show what the dialog gave us
+    INVOKE PrintText, pBuf
+    INVOKE PrintCrlf
+GotPath:
+    mov  eax, 1
+    ret
+Cancelled:
+    PRINTLN "Nothing was chosen. Back to the menu."
+    mov  eax, 0
+    ret
+AskPath ENDP
+
+; ------------------------------------------------------------
 ; Menu procedures for choices 1 to 7.
 ; For now each one only prints "not built yet".
 ; Later steps replace the body of their own procedure.
@@ -371,21 +442,41 @@ ShowResult ENDP
 ; ------------------------------------------------------------
 ; DoHide (menu choice 1, S5.2): ask for the secret file, the cover
 ; picture, the output picture and the password (twice), then hide.
+; Every path can be typed or chosen in a dialog (AskPath). At the
+; secret prompt, N writes a message in Notepad instead: it is
+; hidden under the name message.txt, and its temp file is deleted
+; at the end whatever happens.
 ; The password buffers are wiped at the end.
 ; S8.1: progressOn = 1 during HideFile: progress bar, ESC = cancel
 ; (error 9), and the time taken.
 ; S7.3: after a successful hide, CatalogHide adds a catalog entry.
 ; ------------------------------------------------------------
 DoHide PROC USES eax ebx edx
-    mov  edx, OFFSET secretPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf
-    mov  edx, OFFSET coverPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf2
-    mov  edx, OFFSET outPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf3
+    mov  messageMade, 0
+    INVOKE AskPath, ADDR secretPrompt, ADDR pathBuf, PICK_SECRET
+    cmp  eax, 0
+    je   Done                           ; dialog cancelled: back to the menu
+    cmp  eax, 2
+    jne  SecretIsFile                   ; 2 = the user typed N
+    INVOKE WriteMessage, ADDR pathBuf   ; temp file + Notepad, pathBuf = temp path
+    cmp  eax, ERR_OK
+    je   MessageOk
+    INVOKE ShowError, eax               ; empty or failed (temp file already deleted)
+    jmp  Done
+MessageOk:
+    mov  messageMade, 1                 ; from now on, Done deletes the temp file
+    mov  secretName, OFFSET messageName ; stored as "message.txt"
+    jmp  AskCover
+SecretIsFile:
+    INVOKE FileNamePart, ADDR pathBuf   ; stored name = the file's own name
+    mov  secretName, eax
+AskCover:
+    INVOKE AskPath, ADDR coverPrompt, ADDR pathBuf2, PICK_OPEN_BMP
+    cmp  eax, 0
+    je   Done
+    INVOKE AskPath, ADDR outPrompt, ADDR pathBuf3, PICK_SAVE_BMP
+    cmp  eax, 0
+    je   Done
 
     mov  edx, OFFSET passPrompt
     call WriteString
@@ -400,7 +491,8 @@ DoHide PROC USES eax ebx edx
     jne  NoMatch                        ; the two passwords differ
 
     mov  progressOn, 1                  ; S8.1: bar, ESC and time (menu only)
-    INVOKE HideFile, ADDR pathBuf, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf, ADDR hideLen, ADDR hideCrc
+    INVOKE HideFileNamed, ADDR pathBuf, secretName, ADDR pathBuf2, ADDR pathBuf3, ADDR passBuf,
+           ADDR hideLen, ADDR hideCrc
     mov  progressOn, 0
     mov  ebx, eax
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX    ; not needed any more
@@ -409,6 +501,7 @@ DoHide PROC USES eax ebx edx
     cmp  ebx, ERR_OK
     jne  Done
     INVOKE CatalogHide                  ; S7.3: ask for a label, add, save
+    INVOKE AskShowPictures              ; open the cover and the new picture?
     jmp  Done
 EmptyPass:
     mov  edx, OFFSET emptyPassMsg
@@ -422,12 +515,70 @@ PassError:
 Done:
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX
     INVOKE WipeBytes, ADDR passBuf2, PASS_MAX
+    cmp  messageMade, 1
+    jne  NoTempFile
+    INVOKE DeleteFile, ADDR pathBuf     ; the Notepad temp file, in every case
+    mov  messageMade, 0
+NoTempFile:
     ret
 DoHide ENDP
 
 ; ------------------------------------------------------------
+; AskShowPictures: after a successful hide, ask "Show both pictures
+; now? (y/n)". With y, open the original cover (pathBuf2) and the new
+; picture (pathBuf3) in the default picture viewer (OpenIfSafe).
+; ------------------------------------------------------------
+AskShowPictures PROC USES eax ecx edx
+    PRINT "Show both pictures now? (y/n): "
+    mov  edx, OFFSET inputBuf           ; ReadString: EDX = buffer
+    mov  ecx, INPUT_SIZE                ;             ECX = max characters
+    call ReadString                     ; EAX = characters typed
+    cmp  eax, 1
+    jne  Done                           ; only "y" or "Y" opens them
+    mov  al, inputBuf[0]
+    or   al, 20h                        ; 'Y' -> 'y'
+    cmp  al, 'y'
+    jne  Done
+    INVOKE OpenIfSafe, ADDR pathBuf2    ; the original cover
+    INVOKE OpenIfSafe, ADDR pathBuf3    ; the picture with the hidden file
+Done:
+    ret
+AskShowPictures ENDP
+
+; ------------------------------------------------------------
+; OpenIfSafe: open a file with its default program, but only if its
+; extension is on the safe list (IsSafeExtension: txt md png jpg
+; jpeg bmp gif pdf csv). Any other type (exe, bat, cmd, ps1, vbs,
+; js, lnk, scr, dll, msi, ...) is not opened: only its path is shown.
+; Receives: pPath
+; ------------------------------------------------------------
+OpenIfSafe PROC USES eax, pPath:PTR BYTE
+    INVOKE IsSafeExtension, pPath
+    cmp  eax, 1
+    jne  NotSafe
+    INVOKE OpenWithViewer, pPath        ; ShellExecute "open", file argument only
+    cmp  eax, ERR_OK
+    jne  Failed
+    PRINT "    Opened: "
+    INVOKE PrintText, pPath
+    INVOKE PrintCrlf
+    ret
+Failed:
+    PRINT "    Could not open: "
+    INVOKE PrintText, pPath
+    INVOKE PrintCrlf
+    ret
+NotSafe:
+    PRINTLN "    Not opened automatically: this file type is not on the safe list"
+    PRINT "    (txt md png jpg jpeg bmp gif pdf csv). The file is here: "
+    INVOKE PrintText, pPath
+    INVOKE PrintCrlf
+    ret
+OpenIfSafe ENDP
+
+; ------------------------------------------------------------
 ; CatalogHide (S7.3): called after a successful hide. Asks for a
-; label (Enter = the secret's file name without folders, cut to 31
+; label (Enter = the stored name, e.g. secret.txt or message.txt, cut to 31
 ; characters), then adds an entry for the output picture (pathBuf3)
 ; with hideLen and hideCrc, and saves vault.cat.
 ; A too long or already used label is asked again.
@@ -442,8 +593,7 @@ HasRoom:
     ; default label = the secret's name, at most 31 characters:
     ; copy min(name length, 31) bytes. CMOVB copies EAX into ECX only
     ; when the compare said "below", so ECX = the smaller length.
-    INVOKE FileNamePart, ADDR pathBuf   ; the secret's name without folders
-    mov  esi, eax                       ; ESI = the name
+    mov  esi, secretName                ; ESI = the stored name (no folders)
     INVOKE Str_length, esi              ; EAX = name length
     mov  ecx, LABEL_SIZE - 1            ; ECX = 31
     cmp  eax, ecx
@@ -502,21 +652,28 @@ CatalogHide ENDP
 ; DoExtract (menu choice 2, S5.2): ask for the picture, the
 ; password and the output folder, then extract.
 ; S8.1: progress bar, ESC = cancel and time taken, as in DoHide.
+; Afterwards the extracted file is opened automatically ONLY if its
+; type is on the safe list (OpenIfSafe); otherwise only its path is
+; printed, so a hidden .exe or .bat never runs by itself.
 ; ------------------------------------------------------------
 DoExtract PROC USES eax edx
-    mov  edx, OFFSET stegoPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf
+    INVOKE AskPath, ADDR stegoPrompt, ADDR pathBuf, PICK_OPEN_BMP
+    cmp  eax, 0
+    je   Done                           ; dialog cancelled: back to the menu
     mov  edx, OFFSET passPrompt
     call WriteString
     INVOKE ReadPassword, ADDR passBuf, PASS_MAX, ADDR passLen
-    mov  edx, OFFSET folderPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf2
+    INVOKE AskPath, ADDR folderPrompt, ADDR pathBuf2, PICK_FOLDER
+    cmp  eax, 0
+    je   Done
     mov  progressOn, 1                  ; S8.1: bar, ESC and time (menu only)
-    INVOKE ExtractFile, ADDR pathBuf, ADDR pathBuf2, ADDR passBuf
+    INVOKE ExtractFileTo, ADDR pathBuf, ADDR pathBuf2, ADDR passBuf, ADDR pathBuf3
     mov  progressOn, 0
     INVOKE ShowResult, eax
+    cmp  eax, ERR_OK
+    jne  Done
+    INVOKE OpenIfSafe, ADDR pathBuf3    ; pathBuf3 = where the file was saved
+Done:
     INVOKE WipeBytes, ADDR passBuf, PASS_MAX
     ret
 DoExtract ENDP
@@ -526,9 +683,9 @@ DoExtract ENDP
 ; width, height, bits, stride, carriers and capacity.
 ; ------------------------------------------------------------
 DoInfo PROC USES eax edx
-    mov  edx, OFFSET pathPrompt         ; "BMP file path: "
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf
+    INVOKE AskPath, ADDR pathPrompt, ADDR pathBuf, PICK_OPEN_BMP
+    cmp  eax, 0
+    je   Done                           ; dialog cancelled
     INVOKE ShowBmpInfo, ADDR pathBuf    ; EAX = error code
     cmp  eax, ERR_OK
     je   Done
@@ -542,12 +699,12 @@ DoInfo ENDP
 ; changed bytes, MSE and PSNR.
 ; ------------------------------------------------------------
 DoCompare PROC USES eax edx
-    mov  edx, OFFSET firstPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf
-    mov  edx, OFFSET secondPrompt
-    call WriteString
-    INVOKE ReadPath, ADDR pathBuf2
+    INVOKE AskPath, ADDR firstPrompt, ADDR pathBuf, PICK_OPEN_BMP
+    cmp  eax, 0
+    je   Done                           ; dialog cancelled
+    INVOKE AskPath, ADDR secondPrompt, ADDR pathBuf2, PICK_OPEN_BMP
+    cmp  eax, 0
+    je   Done
     INVOKE ShowCompare, ADDR pathBuf, ADDR pathBuf2 ; EAX = error code
     cmp  eax, ERR_OK
     je   Done

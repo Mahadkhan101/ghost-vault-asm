@@ -330,6 +330,32 @@ t10PlainName BYTE "    ExtractFile on the plain cover gives error 5",0
 t10RightName BYTE "    ExtractFile with the right password returns OK",0
 t10BackName  BYTE "    the extracted file equals the original",0
 
+; ----- menu helper: IsSafeExtension -----
+se1Path BYTE "notes.txt",0
+se1Name BYTE "    IsSafeExtension(",22h,"notes.txt",22h,") = yes (safe)",0
+se2Path BYTE "NOTES.TXT",0
+se2Name BYTE "    IsSafeExtension(",22h,"NOTES.TXT",22h,") = yes (safe)",0
+se3Path BYTE "photo.JpEg",0
+se3Name BYTE "    IsSafeExtension(",22h,"photo.JpEg",22h,") = yes (safe)",0
+se4Path BYTE "C:\docs\read.me.md",0
+se4Name BYTE "    IsSafeExtension(",22h,"C:\docs\read.me.md",22h,") = yes (safe)",0
+se5Path BYTE "prog.exe",0
+se5Name BYTE "    IsSafeExtension(",22h,"prog.exe",22h,") = no",0
+se6Path BYTE "a.txt.exe",0
+se6Name BYTE "    IsSafeExtension(",22h,"a.txt.exe",22h,") = no",0
+se7Path BYTE "README",0
+se7Name BYTE "    IsSafeExtension(",22h,"README",22h,") = no",0
+se8Path BYTE 0
+se8Name BYTE "    IsSafeExtension(",22h,22h,") = no (empty path)",0
+se9Path BYTE "C:\my.docs\readme",0
+se9Name BYTE "    IsSafeExtension(",22h,"C:\my.docs\readme",22h,") = no",0
+se10Path BYTE "evil.txt.",0
+se10Name BYTE "    IsSafeExtension(",22h,"evil.txt.",22h,") = no",0
+se11Path BYTE "run.bat",0
+se11Name BYTE "    IsSafeExtension(",22h,"run.bat",22h,") = no",0
+se12Path BYTE "link.lnk",0
+se12Name BYTE "    IsSafeExtension(",22h,"link.lnk",22h,") = no",0
+
 ; ----- S8.1: ESC cancel (T15) -----
 EXTERN testCancelAt:DWORD                     ; PUBLIC in report.asm
 t15Cover     BYTE "gv_t15_cover.bmp",0
@@ -1671,6 +1697,39 @@ BackDone:
 TestVaultFiles ENDP
 
 ; ------------------------------------------------------------
+; TestSafeExt: the safe-extension check used before a file is opened
+; automatically after Extract (menu only). Case does not matter, only
+; the LAST extension counts, and no extension or "" is unsafe.
+; ------------------------------------------------------------
+TestSafeExt PROC
+    INVOKE IsSafeExtension, ADDR se1Path
+    CHECK se1Name, 1
+    INVOKE IsSafeExtension, ADDR se2Path
+    CHECK se2Name, 1
+    INVOKE IsSafeExtension, ADDR se3Path
+    CHECK se3Name, 1
+    INVOKE IsSafeExtension, ADDR se4Path
+    CHECK se4Name, 1
+    INVOKE IsSafeExtension, ADDR se5Path
+    CHECK se5Name, 0
+    INVOKE IsSafeExtension, ADDR se6Path
+    CHECK se6Name, 0
+    INVOKE IsSafeExtension, ADDR se7Path
+    CHECK se7Name, 0
+    INVOKE IsSafeExtension, ADDR se8Path
+    CHECK se8Name, 0
+    INVOKE IsSafeExtension, ADDR se9Path
+    CHECK se9Name, 0
+    INVOKE IsSafeExtension, ADDR se10Path
+    CHECK se10Name, 0
+    INVOKE IsSafeExtension, ADDR se11Path
+    CHECK se11Name, 0
+    INVOKE IsSafeExtension, ADDR se12Path
+    CHECK se12Name, 0
+    ret
+TestSafeExt ENDP
+
+; ------------------------------------------------------------
 ; TestCancel (S8.1, T15): ESC cancel without a real key press.
 ; testCancelAt = 1 makes ProgressStep answer "cancelled" after the
 ; first payload byte, exactly like a real ESC press would.
@@ -2340,6 +2399,7 @@ ENDIF
     INVOKE TestVaultFiles               ; S5.2 (T10 with real files)
     INVOKE TestScatter                  ; S6.1 (T6)
     INVOKE TestCancel                   ; S8.1 (T15)
+    INVOKE TestSafeExt                  ; menu: safe file types for auto-open
     INVOKE CatBackup                    ; keep the user's catalog safe
     INVOKE TestCatalogBasic             ; S6.2 (T14)
     INVOKE TestCatalogSort              ; S7.1 (T14)

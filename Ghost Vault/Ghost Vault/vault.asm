@@ -3,6 +3,8 @@
 ;   HideCore / ExtractCore: all the work, on buffers in memory
 ;                           (the self-tests call these directly)
 ;   HideFile / ExtractFile: load the files, call the core, save
+;   HideFileNamed / ExtractFileTo: the same, with a chosen stored
+;                           name / giving back the saved path (menu)
 ;   FileNamePart, SamePath: small path helpers
 ;
 ; Payload plaintext (before encryption):
@@ -381,20 +383,38 @@ Cleanup:
 ExtractCore ENDP
 
 ; ------------------------------------------------------------
-; HideFile (S5.2, menu 1): hide the file secretPath in coverPath
-; and save the result as outPath. The cover file is never changed.
+; HideFile (S5.2): hide the file secretPath in coverPath and save
+; the result as outPath. The name stored with the data is the
+; file-name part of secretPath. All the work is done by
+; HideFileNamed below; this is the short form used by /hide and
+; the self-tests.
+; Receives / Returns: as HideFileNamed, without pStoredName
+; ------------------------------------------------------------
+HideFile PROC, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE,
+                pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD
+    INVOKE FileNamePart, pSecretPath    ; EAX = "secret.txt" part of the path
+    INVOKE HideFileNamed, pSecretPath, eax, pCoverPath, pOutPath, pPass, pPayloadLen, pFileCrc
+    ret
+HideFile ENDP
+
+; ------------------------------------------------------------
+; HideFileNamed (menu 1): hide the file secretPath in coverPath
+; and save the result as outPath, storing pStoredName as the file's
+; name (the menu uses "message.txt" for a Notepad message, whose
+; real file is a temp file). The cover file is never changed.
 ; Refuses (ERR_INPUT) if outPath is the cover or the secret file.
 ; S8.1: ProgressStart/ProgressEnd around the work (bar and time in
 ; menu mode). The new picture is built in memory and saved only
 ; after the LAST bit, so an ESC cancel never leaves a half-written
 ; output file (and SaveFile deletes its file if a write fails).
-; Receives: pSecretPath, pCoverPath, pOutPath, pPass (zero-terminated),
+; Receives: pSecretPath, pStoredName (name only, no folders),
+;           pCoverPath, pOutPath, pPass (zero-terminated),
 ;           pPayloadLen, pFileCrc = DWORDs that get the payload size and
 ;           the CRC32 of the file bytes (for the catalog); 0 = not wanted
 ; Returns:  EAX = ERR_OK or an error code (the caller prints it)
 ; ------------------------------------------------------------
-HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE,
-                pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD
+HideFileNamed PROC USES ebx ecx, pSecretPath:PTR BYTE, pStoredName:PTR BYTE, pCoverPath:PTR BYTE,
+                pOutPath:PTR BYTE, pPass:PTR BYTE, pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD
     LOCAL pCover:DWORD, coverSize:DWORD, pSecret:DWORD, secretLen:DWORD
     LOCAL pOut:DWORD, passLen:DWORD, pName:DWORD, result:DWORD
     mov  pCover, 0
@@ -420,7 +440,7 @@ HideFile PROC USES ebx ecx, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:
 
     INVOKE Str_length, pPass
     mov  passLen, eax
-    INVOKE FileNamePart, pSecretPath
+    mov  eax, pStoredName               ; the name stored with the data
     mov  pName, eax
     INVOKE HideCore, pCover, coverSize, pSecret, secretLen, pName, pPass, passLen, ADDR pOut
     cmp  eax, ERR_OK
@@ -475,18 +495,32 @@ Cleanup:
     INVOKE ProgressEnd, result          ; S8.1: time taken
     mov  eax, result
     ret
-HideFile ENDP
+HideFileNamed ENDP
 
 ; ------------------------------------------------------------
-; ExtractFile (S5.2, menu 2): get the hidden file out of stegoPath
-; and save it in outFolder under its stored name. No file is made
+; ExtractFile (S5.2): the short form used by /extract and the
+; self-tests: ExtractFileTo without asking for the saved path.
+; Receives / Returns: as ExtractFileTo, without pSavedPath
+; ------------------------------------------------------------
+ExtractFile PROC, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
+    INVOKE ExtractFileTo, pStegoPath, pOutFolder, pPass, 0
+    ret
+ExtractFile ENDP
+
+; ------------------------------------------------------------
+; ExtractFileTo (menu 2): get the hidden file out of stegoPath
+; and save it in outFolder under its stored name.
+; On success the full path of the saved file is copied to
+; pSavedPath (if it is not 0), so the menu can open it. No file is made
 ; if anything is wrong (wrong password, damaged data, ESC, ...).
 ; S8.1: ProgressStart/ProgressEnd as in HideFile. The file is saved
 ; only after all payload bits were read, so ESC leaves no file.
-; Receives: pStegoPath, pOutFolder ("" = current folder), pPass
+; Receives: pStegoPath, pOutFolder ("" = current folder), pPass,
+;           pSavedPath = PATH_SIZE buffer for the saved path, or 0
 ; Returns:  EAX = ERR_OK or an error code (the caller prints it)
 ; ------------------------------------------------------------
-ExtractFile PROC USES ebx ecx edi, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
+ExtractFileTo PROC USES ebx ecx edi, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE,
+                pSavedPath:PTR BYTE
     LOCAL pBmp:DWORD, bmpSize:DWORD, pFile:DWORD, fileLen:DWORD, crc:DWORD
     LOCAL passLen:DWORD, folderLen:DWORD, result:DWORD
     LOCAL nameBuf[NAME_BUF_SIZE]:BYTE, outPath[PATH_SIZE]:BYTE
@@ -545,6 +579,10 @@ AddName:
     INVOKE CalcCrc32, pFile, fileLen    ; CRC of the file alone, so it can be
     INVOKE PrintHex32, eax              ; checked with any other CRC32 tool
     INVOKE PrintCrlf
+    cmp  pSavedPath, 0
+    je   NoPathWanted
+    INVOKE Str_copy, ADDR outPath, pSavedPath   ; tell the caller where it is
+NoPathWanted:
     mov  eax, ERR_OK
     jmp  Cleanup
 
@@ -558,6 +596,6 @@ Cleanup:
     INVOKE ProgressEnd, result          ; S8.1: time taken
     mov  eax, result
     ret
-ExtractFile ENDP
+ExtractFileTo ENDP
 
 END

@@ -48,6 +48,9 @@
     <MASM Include="catalog.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="dialogs.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
   </ItemGroup>
   <ItemGroup>
     <None Include="ghost.inc">

@@ -54,9 +54,10 @@ catMenuText  BYTE "1. List",0Dh,0Ah
              BYTE "4. Sort by date",0Dh,0Ah
              BYTE "5. Search by label",0Dh,0Ah
              BYTE "6. Remove an entry",0Dh,0Ah
+             BYTE "7. Clear all entries",0Dh,0Ah
              BYTE "0. Back",0Dh,0Ah,0
 catPrompt    BYTE "Your choice: ",0
-catBadMsg    BYTE "Please enter a number from 0 to 6.",0
+catBadMsg    BYTE "Please enter a number from 0 to 7.",0
 searchPrompt BYTE "Label to search for: ",0
 labelRule    BYTE "A label has 1 to 31 characters.",0
 notFoundMsg  BYTE "No entry has the label: ",0
@@ -827,10 +828,49 @@ Empty:
 RemoveEntry ENDP
 
 ; ------------------------------------------------------------
+; ClearAllEntries (catalog menu 7): ask "y/n"; with y, empty the
+; catalog (CatClear) and save the empty catalog to vault.cat.
+; Only the catalog list is emptied: no picture is deleted.
+; Receives: pCatPath
+; ------------------------------------------------------------
+ClearAllEntries PROC USES eax, pCatPath:PTR BYTE
+    cmp  catCount, 0
+    je   Empty
+    PRINT "Remove ALL "
+    INVOKE PrintDec32, catCount
+    PRINT " entries from the catalog? The pictures are not deleted. (y/n): "
+    INVOKE ReadLine, ADDR catInput      ; EAX = characters typed
+    cmp  eax, 1
+    jne  Cancelled                      ; only "y" or "Y" clears
+    mov  al, catInput[0]
+    or   al, 20h                        ; 'Y' -> 'y'
+    cmp  al, 'y'
+    jne  Cancelled
+
+    INVOKE CatClear                     ; count = 0 (memory)
+    INVOKE CatSave, pCatPath            ; and the file
+    cmp  eax, ERR_OK
+    jne  SaveFailed
+    PRINTLN "All entries were removed, and the empty catalog was saved."
+    ret
+SaveFailed:
+    INVOKE ShowError, eax
+    ret
+Cancelled:
+    INVOKE PrintText, ADDR cancelMsg    ; "Nothing was removed."
+    INVOKE PrintCrlf
+    ret
+Empty:
+    INVOKE PrintText, ADDR emptyMsg
+    INVOKE PrintCrlf
+    ret
+ClearAllEntries ENDP
+
+; ------------------------------------------------------------
 ; CatMenu (S7.3, menu choice 5): the catalog sub-menu. It repeats
 ; until the user picks 0 (back to the main menu).
 ;   1 list, 2/3/4 sort by label/size/date and list,
-;   5 search by label, 6 remove an entry
+;   5 search by label, 6 remove an entry, 7 clear all entries
 ; Receives: pCatPath (the catalog file, "vault.cat")
 ; ------------------------------------------------------------
 CatMenu PROC USES eax, pCatPath:PTR BYTE
@@ -844,7 +884,7 @@ ShowMenu:
 AskChoice:
     INVOKE PrintText, ADDR catPrompt
     INVOKE ReadLine, ADDR catInput
-    INVOKE ParseChoice, ADDR catInput, eax, 6 ; EAX = 0..6 or -1
+    INVOKE ParseChoice, ADDR catInput, eax, 7 ; EAX = 0..7 or -1
     cmp  eax, -1
     jne  ChoiceOk
     INVOKE ShowError, ERR_INPUT
@@ -860,6 +900,8 @@ ChoiceOk:
     je   SearchIt
     cmp  eax, 6
     je   RemoveIt
+    cmp  eax, 7
+    je   ClearIt
     sub  eax, 2                         ; choices 2, 3, 4 -> SORT_LABEL, SORT_SIZE, SORT_DATE
     INVOKE CatSortBy, eax
 ListIt:
@@ -870,6 +912,9 @@ SearchIt:
     jmp  ShowMenu
 RemoveIt:
     INVOKE RemoveEntry, pCatPath
+    jmp  ShowMenu
+ClearIt:
+    INVOKE ClearAllEntries, pCatPath
     jmp  ShowMenu
 Back:
     ret

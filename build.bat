@@ -79,9 +79,12 @@ for %%f in ("%SRC%\*.asm") do (
 rem ---- Link all .obj files with Irvine32 ----
 rem /SUBSYSTEM:CONSOLE = console program (the entry point comes from "END main")
 rem /SAFESEH:NO = Irvine32.lib has no safe exception handler table
+rem comdlg32 = Open/Save dialogs, shell32 = folder dialog and ShellExecute,
+rem ole32 = CoInitialize and CoTaskMemFree (all used by dialogs.asm, menu only)
 echo Linking GhostVault.exe
 link /nologo /DEBUG /SUBSYSTEM:CONSOLE /SAFESEH:NO /LIBPATH:"%IRVINE%" ^
-     /OUT:"%EXE%" "%OUT%\*.obj" Irvine32.lib kernel32.lib user32.lib
+     /OUT:"%EXE%" "%OUT%\*.obj" Irvine32.lib kernel32.lib user32.lib ^
+     comdlg32.lib shell32.lib ole32.lib
 if errorlevel 1 (
     echo BUILD FAILED while linking
     exit /b 1

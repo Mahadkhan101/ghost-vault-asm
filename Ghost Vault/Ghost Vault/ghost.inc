@@ -132,6 +132,77 @@ lstrcmpi    PROTO, lpString1:PTR BYTE, lpString2:PTR BYTE    ; 0 = equal, ignori
 GetAsyncKeyState PROTO, vKey:DWORD          ; user32: AX bit 15 = key is down now,
                                             ;         bit 0 = pressed since the last call
 
+; ---------- Windows dialogs and Shell (menu only) ----------
+; comdlg32.lib: GetOpenFileName, GetSaveFileName
+; shell32.lib:  SHBrowseForFolder, SHGetPathFromIDList, ShellExecute
+; ole32.lib:    CoInitialize, CoTaskMemFree
+; kernel32.lib: GetConsoleWindow, Get/SetCurrentDirectory, GetTempPath
+OPENFILENAME STRUCT                 ; 88 bytes, filled in for the Open/Save dialog
+    lStructSize       DWORD ?       ; SIZEOF OPENFILENAME
+    hwndOwner         DWORD ?       ; the console window, so the dialog comes to the front
+    hInstance         DWORD ?
+    lpstrFilter       DWORD ?       ; "text",0,"*.bmp",0, ... ,0
+    lpstrCustomFilter DWORD ?
+    nMaxCustFilter    DWORD ?
+    nFilterIndex      DWORD ?
+    lpstrFile         DWORD ?       ; buffer that gets the chosen path
+    nMaxFile          DWORD ?       ; size of that buffer
+    lpstrFileTitle    DWORD ?
+    nMaxFileTitle     DWORD ?
+    lpstrInitialDir   DWORD ?
+    lpstrTitle        DWORD ?       ; dialog title
+    Flags             DWORD ?       ; OFN_... below
+    nFileOffset       WORD  ?
+    nFileExtension    WORD  ?
+    lpstrDefExt       DWORD ?       ; "bmp": added if the user types no extension
+    lCustData         DWORD ?
+    lpfnHook          DWORD ?
+    lpTemplateName    DWORD ?
+    pvReserved        DWORD ?
+    dwReserved        DWORD ?
+    FlagsEx           DWORD ?
+OPENFILENAME ENDS
+OFN_OVERWRITEPROMPT = 2         ; Save: ask before replacing a file
+OFN_HIDEREADONLY    = 4
+OFN_NOCHANGEDIR     = 8
+OFN_PATHMUSTEXIST   = 800h
+OFN_FILEMUSTEXIST   = 1000h     ; Open: the file must exist
+
+BROWSEINFO STRUCT                   ; 32 bytes, for the folder dialog
+    hwndOwner      DWORD ?
+    pidlRoot       DWORD ?
+    pszDisplayName DWORD ?          ; PATH_SIZE buffer (the folder's display name)
+    lpszTitle      DWORD ?          ; text shown above the tree
+    ulFlags        DWORD ?          ; BIF_... below
+    lpfn           DWORD ?
+    lParam         DWORD ?
+    iImage         DWORD ?
+BROWSEINFO ENDS
+BIF_RETURNONLYFSDIRS = 1        ; only real folders
+BIF_NEWDIALOGSTYLE   = 40h      ; resizable dialog with "Make New Folder"
+SW_SHOWNORMAL        = 1
+
+GetConsoleWindow    PROTO                                   ; EAX = console window handle
+GetCurrentDirectory EQU <GetCurrentDirectoryA>
+GetCurrentDirectory PROTO, bufLen:DWORD, pBuf:PTR BYTE
+SetCurrentDirectory EQU <SetCurrentDirectoryA>
+SetCurrentDirectory PROTO, pPathName:PTR BYTE
+GetTempPath         EQU <GetTempPathA>
+GetTempPath         PROTO, bufLen:DWORD, pBuf:PTR BYTE      ; EAX = length, ends with "\"
+GetOpenFileName     EQU <GetOpenFileNameA>
+GetOpenFileName     PROTO, pOfn:PTR OPENFILENAME            ; EAX = 0 if cancelled
+GetSaveFileName     EQU <GetSaveFileNameA>
+GetSaveFileName     PROTO, pOfn:PTR OPENFILENAME            ; EAX = 0 if cancelled
+SHBrowseForFolder   EQU <SHBrowseForFolderA>
+SHBrowseForFolder   PROTO, pBi:PTR BROWSEINFO               ; EAX = item list (PIDL) or 0
+SHGetPathFromIDList EQU <SHGetPathFromIDListA>
+SHGetPathFromIDList PROTO, pidl:DWORD, pPath:PTR BYTE       ; EAX = 0 if not a real folder
+ShellExecute        EQU <ShellExecuteA>
+ShellExecute        PROTO, ownerWnd:DWORD, pVerb:PTR BYTE, pFile:PTR BYTE, pParams:PTR BYTE,
+                           pDir:PTR BYTE, showCmd:DWORD     ; EAX > 32 = success
+CoInitialize        PROTO, pReserved:DWORD                  ; COM, needed by SHBrowseForFolder
+CoTaskMemFree       PROTO, pMem:DWORD                       ; frees the PIDL
+
 ; ---------- Progress bar (S8.1) ----------
 BAR_WIDTH         = 20      ; characters between [ and ]
 PROGRESS_PAUSE_MS = 10      ; tiny Sleep after each new percent, so the bar is
@@ -222,7 +293,11 @@ ExtractCore     PROTO, pBmp:PTR BYTE, bmpSize:DWORD, pPass:PTR BYTE, passLen:DWO
                        ppFile:PTR DWORD, pFileLen:PTR DWORD, pName:PTR BYTE, pCrc:PTR DWORD
 HideFile        PROTO, pSecretPath:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE, pPass:PTR BYTE,
                        pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD  ; the last two may be 0 (not wanted)
+HideFileNamed   PROTO, pSecretPath:PTR BYTE, pStoredName:PTR BYTE, pCoverPath:PTR BYTE, pOutPath:PTR BYTE,
+                       pPass:PTR BYTE, pPayloadLen:PTR DWORD, pFileCrc:PTR DWORD ; HideFile with a chosen stored name
 ExtractFile     PROTO, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE
+ExtractFileTo   PROTO, pStegoPath:PTR BYTE, pOutFolder:PTR BYTE, pPass:PTR BYTE,
+                       pSavedPath:PTR BYTE              ; also gives the saved file's path (or 0)
 
 ; ----- report.asm -----
 CountChanged    PROTO, pBmpA:PTR BYTE, pBmpB:PTR BYTE   ; returns value: changed byte count
@@ -281,6 +356,18 @@ TodayStamp      PROTO                                   ; returns value: YYYYMMD
 CatFindLabel    PROTO, pLabel:PTR BYTE                  ; returns value: entry index, or -1 (sorts by label first)
 CatRecordHide   PROTO, pLabel:PTR BYTE, pPicPath:PTR BYTE, payloadBytes:DWORD, fileCrc:DWORD, pCatPath:PTR BYTE
 CatMenu         PROTO, pCatPath:PTR BYTE                ; menu choice 5
+
+; ----- dialogs.asm (menu only: never used by /selftest, /hide, /extract) -----
+PICK_OPEN_ANY = 0               ; Open dialog, all files
+PICK_OPEN_BMP = 1               ; Open dialog, *.bmp
+PICK_SAVE_BMP = 2               ; Save dialog, *.bmp, asks before overwriting
+PICK_FOLDER   = 3               ; folder dialog
+PICK_SECRET   = 4               ; like PICK_OPEN_ANY, and N = write a message in Notepad
+PickFile        PROTO, pBuf:PTR BYTE, pTitle:PTR BYTE, kind:DWORD ; returns value: 1 = chosen, 0 = cancelled
+PickFolder      PROTO, pBuf:PTR BYTE, pTitle:PTR BYTE   ; returns value: 1 = chosen, 0 = cancelled
+WriteMessage    PROTO, pPathOut:PTR BYTE                ; temp .txt + Notepad; ERR_OK, else the file is gone
+IsSafeExtension PROTO, pPath:PTR BYTE                   ; returns value: 1 = on the safe list, 0 = not
+OpenWithViewer  PROTO, pPath:PTR BYTE                   ; ShellExecute "open": ERR_OK or ERR_FILE
 
 ; ----- selftest.asm -----
 RunAllTests     PROTO
