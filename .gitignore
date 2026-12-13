@@ -430,3 +430,6 @@ build/
 
 # Ghost-Vault catalog file (made by the program, S7.2)
 vault.cat
+
+# Claude Code local settings (hold personal paths, not for sharing)
+.claude/settings.local.json

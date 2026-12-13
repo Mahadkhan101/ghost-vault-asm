@@ -25,6 +25,14 @@
     <RootNamespace>GhostVault</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
+  <!-- Where Irvine32 is, in the same order as build.bat:
+       1) the IRVINE_DIR environment variable, 2) C:\Irvine,
+       3) C:\asmbook-main\asmbook-main\Irvine -->
+  <PropertyGroup Label="Irvine32">
+    <IrvineDir Condition="'$(IRVINE_DIR)' != ''">$(IRVINE_DIR)</IrvineDir>
+    <IrvineDir Condition="'$(IrvineDir)' == '' And Exists('C:\Irvine\Irvine32.inc')">C:\Irvine</IrvineDir>
+    <IrvineDir Condition="'$(IrvineDir)' == ''">C:\asmbook-main\asmbook-main\Irvine</IrvineDir>
+  </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
@@ -82,7 +90,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\asmbook-main\asmbook-main\Irvine</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(IrvineDir)</AdditionalLibraryDirectories>
       <AdditionalDependencies>Irvine32.lib;comdlg32.lib;shell32.lib;ole32.lib;$(CoreLibraryDependencies);%(AdditionalDependencies)</AdditionalDependencies>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
     </Link>
@@ -90,7 +98,7 @@
       <EnableSegmentHeap>true</EnableSegmentHeap>
     </Manifest>
     <MASM>
-      <IncludePaths>C:\asmbook-main\asmbook-main\Irvine</IncludePaths>
+      <IncludePaths>$(IrvineDir)</IncludePaths>
     </MASM>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -122,7 +130,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\asmbook-main\asmbook-main\Irvine</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(IrvineDir)</AdditionalLibraryDirectories>
       <AdditionalDependencies>Irvine32.lib;comdlg32.lib;shell32.lib;ole32.lib;$(CoreLibraryDependencies);%(AdditionalDependencies)</AdditionalDependencies>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
     </Link>
@@ -130,7 +138,7 @@
       <EnableSegmentHeap>true</EnableSegmentHeap>
     </Manifest>
     <MASM>
-      <IncludePaths>C:\asmbook-main\asmbook-main\Irvine</IncludePaths>
+      <IncludePaths>$(IrvineDir)</IncludePaths>
     </MASM>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">

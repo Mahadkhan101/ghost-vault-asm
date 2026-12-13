@@ -1,4 +1,10 @@
 ; ============================================================
+; Ghost-Vault - hide an encrypted file inside a BMP picture
+; Course:     COAL Lab CEL324, Bahria University Islamabad
+; Team:       Mahad (01-134251-059) and Huzaifa (01-134251-025)
+; GitHub:     https://github.com/Mahadkhan101/ghost-vault-asm
+; ============================================================
+;
 ; main.asm - Ghost-Vault main program
 ; Shows the menu, reads a checked choice and uses a jump table
 ; to call the procedure for that choice.
